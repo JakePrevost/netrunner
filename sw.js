@@ -1,5 +1,5 @@
 // Offline support. Bump happens automatically on every build.
-const CACHE = 'netrunner-0.26.0-mx2n17hc';
+const CACHE = 'netrunner-0.28.0-mx3becla';
 const ASSETS = ["./","./index.html","./manifest.webmanifest","./icons/icon-192.png","./icons/icon-512.png","./icons/maskable-512.png","./icons/apple-touch-icon.png","./vendor/three.module.min.js"];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
