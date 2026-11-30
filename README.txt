@@ -1,4 +1,4 @@
-NETRUNNER (PWA build 0.22.0-mwzw17ea)
+NETRUNNER (PWA build 0.26.0-mx2n17hc)
 
 This folder is the whole game. To play it as an installable app, host the
 folder on any HTTPS static host, then open the address on your phone:
