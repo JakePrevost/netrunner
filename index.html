@@ -1062,13 +1062,22 @@ body.has-stage #app :is(.node-panel, .panel-screen, .loadout-screen) { pointer-e
 .gg-mods { font-size: 10px; color: var(--yellow); letter-spacing: 0; text-transform: none; font-weight: 400; }
 .mod-offers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 
-/* Safehouse in 3D (scenes/safehouse3d.ts): .home-scene is a window onto the room; tags float over its
-   places; the other safehouse screens sit on translucent panels over the room. */
+/* Safehouse in 3D (scenes/safehouse3d.ts): .home-scene is a window onto the room; the other
+   safehouse screens sit on translucent panels over the room while the camera visits their place. */
 .home-scene.home-3d::before { display: none; }
-.sh3-tag { margin: -10px 0 0 -40px; width: 80px; text-align: center; font-size: 10px; font-weight: 900; letter-spacing: 0.14em; color: var(--yellow); text-shadow: 0 0 4px #000, 0 0 2px #000; }
 body.has-stage.meatspace .sh-body { background: rgba(27, 11, 58, 0.82); border-radius: 4px; }
 body.has-stage.meatspace .sh-header { background: rgba(18, 6, 38, 0.8); margin: 0 -10px; padding: 8px 10px; }
 body.has-stage.meatspace #app :is(.sh-body) { pointer-events: auto; }
+
+/* Title in 3D (scenes/title3d.ts): the city drifts behind the title; the practice room list and
+   the end of a run sit over it dimmed. */
+body.has-stage .title-screen :is(.settings, .stash-line, .t-proto, .title-links) { background: rgba(8, 4, 18, 0.72); padding: 8px 12px; border-radius: 4px; }
+body.has-stage .title-screen .pitch { text-shadow: 0 0 6px #000, 0 0 2px #000; }
+body.has-stage #app .tpicker-body { pointer-events: auto; }
+body.has-stage .tarea { background: rgba(8, 4, 18, 0.78); }
+
+/* Scene transitions (transition.ts): a short-lived canvas over everything that never takes taps. */
+#wipe { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
 
 </style>
 </head>
@@ -1441,31 +1450,39 @@ const FIXERS = {
         name: 'Sixfinger',
         tagline: 'Deep net work. Pays well. Nobody comes back the same.',
         unlock: { fixer: 'juno', rep: 3 },
+        // Mid-game: tougher ICE than Juno's, same damage.
+        tier: { enemy: 1.2, reward: 1, dmg: 1 },
     },
     rook: {
         id: 'rook',
         name: 'Rook',
         tagline: 'Big-league corporate work. Tougher ICE, fatter envelopes.',
         unlock: { fixer: 'juno', rep: 6 },
-        tier: { enemy: 1.18, reward: 1.18 },
+        tier: { enemy: 1.35, reward: 1.18, dmg: 1.18 },
     },
     hex: {
         id: 'hex',
         name: 'Hex',
         tagline: 'Every job has a catch. She tells you about most of them.',
         unlock: { fixer: 'sixfinger', rep: 4 },
+        // Endgame: tougher ICE (not harder-hitting: her catches already make you fragile).
+        tier: { enemy: 1.25, reward: 1, dmg: 1 },
     },
     wren: {
         id: 'wren',
         name: 'Wren',
         tagline: 'Buys data by the terabyte and never asks where it came from.',
         unlock: { fixer: 'juno', rep: 2 },
+        // Mid-game: tougher ICE than Juno's, same damage.
+        tier: { enemy: 1.35, reward: 1, dmg: 1 },
     },
     oz: {
         id: 'oz',
         name: 'Oz',
         tagline: 'Hunts the old AIs for a living. Has the scars to prove it.',
         unlock: { fixer: 'rook', rep: 2 },
+        // Endgame: tougher ICE, so mid-game decks get worn down while late-game decks still break it fast.
+        tier: { enemy: 1.35, reward: 1, dmg: 1 },
     },
 };
 const CONTRACTS = [
@@ -2327,9 +2344,9 @@ const DIVE = {
     /** A checkpoint every this many levels (5, 10, 15, ...). */
     checkpointEvery: 5,
     /** Enemy core/layers per level below the first (0.12 = +12% per level). */
-    hpPerLevel: 0.12,
+    hpPerLevel: 0.15,
     /** Enemy damage per level below the first. */
-    dmgPerLevel: 0.08,
+    dmgPerLevel: 0.12,
     /** Credits and data found, per level below the first. */
     rewardPerLevel: 0.15,
     /** Net reputation before the way into the Old Net opens. */
@@ -3019,8 +3036,12 @@ const { ENEMIES } = __m["engine/content"];
 const { programDef } = __m["engine/programs"];
 const { Rng } = __m["engine/rng"];
 const TUNING = {
-    exploit: { perfect: 1.5, good: 1, miss: 0.75, perfectTraceBonus: -3 },
-    block: { perfect: 0.75, good: 0.4, miss: 0, reflect: 2 },
+    /** Net timing taps. Perfect is worth a lot here, so it sets most of the net's difficulty (balance:fixers --taps=skilled). */
+    exploit: { perfect: 1.3, good: 1, miss: 0.75, perfectTraceBonus: -2 },
+    block: { perfect: 0.65, good: 0.4, miss: 0, reflect: 1 },
+    /** Street (tactical) fights have their own aim and dodge values, tuned with sim:street; net changes don't touch them. */
+    streetExploit: { perfect: 1.5, good: 1, miss: 0.75 },
+    streetBlock: { perfect: 0.75, good: 0.4, miss: 0, reflect: 2 },
     layerMatch: 2,
     layerMismatch: 0.5,
     weakMultiplier: 0.7,
@@ -3345,8 +3366,8 @@ function damageEnemy(s, e, base, type, events) {
         events.push({ kind: 'log', text: `${e.name} rewrites itself` });
     }
 }
-function hitPlayer(s, attacker, dmg, timing, events) {
-    const reduced = Math.round(dmg * (1 - TUNING.block[timing]));
+function hitPlayer(s, attacker, dmg, timing, events, taps = TUNING.block) {
+    const reduced = Math.round(dmg * (1 - taps[timing]));
     const absorbed = Math.min(s.block, reduced);
     s.block -= absorbed;
     const taken = reduced - absorbed;
@@ -3354,7 +3375,7 @@ function hitPlayer(s, attacker, dmg, timing, events) {
     events.push({ kind: 'playerHit', amount: taken, blocked: dmg - taken });
     if (timing === 'perfect') {
         events.push({ kind: 'log', text: 'Reflected!' });
-        damageEnemy(s, attacker, TUNING.block.reflect, null, events);
+        damageEnemy(s, attacker, taps.reflect, null, events);
     }
 }
 function changeTrace(s, delta, events) {
@@ -3638,7 +3659,7 @@ function combineMods(base, effects) {
 }
 function contractMods(contract) {
     const tier = FIXERS[contract.fixer]?.tier;
-    const base = { startTrace: 0, traceTick: 0, enemyHp: tier?.enemy ?? 1, enemyDmg: tier?.enemy ?? 1, noRepair: false, maxIntegrity: 0, shopPrice: 1, hunter: false, nonlethal: false, rogueNode: false, reward: tier?.reward ?? 1 };
+    const base = { startTrace: 0, traceTick: 0, enemyHp: tier?.enemy ?? 1, enemyDmg: tier?.dmg ?? tier?.enemy ?? 1, noRepair: false, maxIntegrity: 0, shopPrice: 1, hunter: false, nonlethal: false, rogueNode: false, reward: tier?.reward ?? 1 };
     return combineMods(base, contract.modifiers.map((id) => MODIFIERS[id].effects));
 }
 /** Integrity (net) / Health (street) every run starts with, before perks. */
@@ -5428,13 +5449,14 @@ __m["ui/keys"] = { installKeys };
 })();
 // ---- ui/rain ----
 (() => {
-// Digital rain background on a canvas. `getHeat` returns 0..1 (Trace level);
-// the rain shifts from phosphor green toward red as you get traced.
+// Digital rain background on a canvas, for the 2D screens. `getHeat` returns 0..1 (Trace level);
+// the rain shifts from phosphor green toward red as you get traced. While a 3D scene is on the
+// stage the rain is switched off (the scenes have their own), so only one canvas animates.
 const GLYPHS = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789:.=*+<>';
 function startRain(canvas, getHeat) {
     const ctx = canvas.getContext('2d');
     if (!ctx)
-        return;
+        return { setActive() { } };
     const size = 16;
     let cols = 0;
     let drops = [];
@@ -5448,12 +5470,11 @@ function startRain(canvas, getHeat) {
         drops = Array.from({ length: cols }, () => Math.random() * -60);
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+        if (reduced)
+            still();
     };
-    resize();
-    window.addEventListener('resize', resize);
     let last = 0;
-    const frame = (now) => {
-        requestAnimationFrame(frame);
+    const step = (now) => {
         if (now - last < 55)
             return; // ~18fps is plenty and saves battery
         last = now;
@@ -5477,13 +5498,36 @@ function startRain(canvas, getHeat) {
                 drops[i] = Math.random() * -20;
         }
     };
-    if (reduced) {
-        // One static frame of glyphs instead of animation.
-        for (let i = 0; i < 40; i++)
-            frame(i * 60);
-        return;
-    }
-    requestAnimationFrame(frame);
+    // Reduced motion: one static frame of glyphs instead of animation.
+    function still() { for (let i = 0; i < 40; i++) {
+        last = -1e9;
+        step(i * 60);
+    } }
+    let raf = 0;
+    let on = false;
+    const frame = (now) => {
+        raf = requestAnimationFrame(frame);
+        step(now);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+    canvas.dataset.running = 'false';
+    return {
+        setActive(next) {
+            if (next === on)
+                return;
+            on = next;
+            canvas.dataset.running = String(on); // with reduced motion: on means the static frame shows
+            if (reduced)
+                return;
+            if (on)
+                raf = requestAnimationFrame(frame);
+            else {
+                cancelAnimationFrame(raf);
+                raf = 0;
+            }
+        },
+    };
 }
 
 __m["ui/rain"] = { startRain };
@@ -7401,7 +7445,7 @@ function menuButton(view, icon, label, sub, hot = false) {
 function openJobs(p) {
     return Object.values(FIXERS).filter((f) => fixerUnlocked(p, f.id)).reduce((n, f) => n + contractBoard(p, f.id).length, 0);
 }
-/** The hub. In 3D the room is drawn by scenes/safehouse3d.ts behind .home-scene, with tags over its places. */
+/** The hub. In 3D the room is drawn by scenes/safehouse3d.ts behind .home-scene; the menu opens its places. */
 function renderHub(p, in3d = false) {
     const lv = levelInfo(p);
     const slv = levelInfo(p, 'street');
@@ -7410,7 +7454,7 @@ function renderHub(p, in3d = false) {
     const jobs = openJobs(p);
     return `
     <div class="home">
-      ${in3d ? `<div class="home-scene home-3d">${HUB_TAGS.map(([place, label]) => `<span class="sh3-tag" data-anchor="place:${place}">${label}</span>`).join('')}</div>` : `<div class="home-scene">${apartmentScene()}</div>`}
+      ${in3d ? `<div class="home-scene home-3d"></div>` : `<div class="home-scene">${apartmentScene()}</div>`}
       <header class="home-top">
         <div><h1 class="home-title">SAFEHOUSE</h1><span class="home-where">Room 14B, above the noodle bar</span></div>
         ${purse(p)}
@@ -7429,8 +7473,6 @@ function renderHub(p, in3d = false) {
       </nav>
     </div>`;
 }
-/** Tags over the places in the 3D room (display-only; tapping the place opens it). */
-const HUB_TAGS = [['board', 'JOBS'], ['phone', 'MARKET'], ['door', 'CLINIC'], ['desk', 'DECK'], ['locker', 'GEAR'], ['mirror', 'SKILLS']];
 // ---------- Jobs (fixers) ----------
 /** A wide card: portrait on the left, details on the right. */
 function personCard(o) {
@@ -8287,7 +8329,7 @@ function useGear(prev, slotIndex, target, timing = 'good') {
     // Repeat fire: guns and blades fire again while AP lasts; grenades, smoke and
     // anything marked keepCooldown wait out their cooldown.
     slot.cooldown = g.radius || g.place || g.keepCooldown ? p.cooldown + 1 : 0;
-    const mult = TUNING.exploit[timing];
+    const mult = TUNING.streetExploit[timing];
     const dmg = Math.max(1, Math.round(((p.damage ?? 0) + s.c.bonus.damage) * mult));
     const type = p.pierce ? 'pierce' : p.layer ?? null;
     const strike = (e) => {
@@ -8461,7 +8503,7 @@ function resolveAttack(prev, timings = []) {
             events.push({ kind: 'log', text: `${e.name} misses` });
             continue;
         }
-        hitPlayer(s.c, e, damage, timings[t++] ?? 'miss', events);
+        hitPlayer(s.c, e, damage, timings[t++] ?? 'miss', events, TUNING.streetBlock);
     }
     const landed = hits.filter(Boolean).length;
     s.log.push(`${e.name} ${landed ? `hits you${hits.length > 1 ? ` ${landed}/${hits.length}` : ''}` : 'misses'}`);
@@ -8713,7 +8755,7 @@ function fire(prev, mode, target, timing = 'good') {
     w.slot.rounds -= rounds;
     const rng = new Rng(s);
     const chance = timing === 'perfect' ? 100 : timing === 'miss' ? info.hit - TACTICS.aimMissPenalty : info.hit;
-    const mult = (timing === 'perfect' ? (mode === 'aimed' ? GEAR_RULES.critMult : 1) : TUNING.exploit[timing]) * (mode === 'burst' ? GEAR_RULES.burstMult : 1);
+    const mult = (timing === 'perfect' ? (mode === 'aimed' ? GEAR_RULES.critMult : 1) : TUNING.streetExploit[timing]) * (mode === 'burst' ? GEAR_RULES.burstMult : 1);
     const base = (w.def.damage + s.c.bonus.damage) * mult;
     const type = damageType(w.slot, w.def);
     const hits = [];
@@ -8749,7 +8791,7 @@ function strike(prev, heavy, target, timing = 'good') {
     const chance = timing === 'perfect' ? 100 : timing === 'miss' ? info.hit - TACTICS.aimMissPenalty : info.hit;
     const hit = new Rng(s).next() * 100 < chance;
     if (hit) {
-        const mult = TUNING.exploit[timing] * (heavy ? GEAR_RULES.heavyMult : 1);
+        const mult = TUNING.streetExploit[timing] * (heavy ? GEAR_RULES.heavyMult : 1);
         hurt(s, e, (w.def.damage + s.c.bonus.damage) * mult, damageType(w.slot, w.def), Math.max(w.def.stagger ?? 0, heavy ? GEAR_RULES.heavyStagger : 0), events);
     }
     else
@@ -12802,9 +12844,92 @@ registerScene(NET_SCENE, netScene);
 
 __m["ui/scenes/net3d"] = { NET_SCENE, net3d };
 })();
+// ---- ui/gfx/city ----
+(() => {
+function seeded(seed) {
+    return () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+}
+function done(T, c) {
+    const t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    return t;
+}
+/** Towers with lit windows on a dusk sky. */
+function skylineTexture(T) {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 256;
+    const g = c.getContext('2d');
+    const sky = g.createLinearGradient(0, 0, 0, 256);
+    sky.addColorStop(0, '#12052b');
+    sky.addColorStop(0.65, '#3a0f55');
+    sky.addColorStop(1, '#7a1a6a');
+    g.fillStyle = sky;
+    g.fillRect(0, 0, 512, 256);
+    const rnd = seeded(3);
+    for (let layer = 0; layer < 2; layer++) {
+        for (let x = 0; x < 512;) {
+            const w = 24 + rnd() * 50, h = (layer ? 80 : 40) + rnd() * (layer ? 140 : 90);
+            g.fillStyle = layer ? '#0c0420' : '#24104a';
+            g.fillRect(x, 256 - h, w, h);
+            for (let wy = 256 - h + 6; wy < 250; wy += 9)
+                for (let wx = x + 4; wx < x + w - 4; wx += 7) {
+                    if (rnd() < (layer ? 0.32 : 0.18)) {
+                        g.fillStyle = rnd() < 0.15 ? '#29e0ff' : rnd() < 0.25 ? '#ff2bd6' : '#ffd36a';
+                        g.fillRect(wx, wy, 3, 4);
+                    }
+                }
+            x += w + rnd() * 6;
+        }
+    }
+    return done(T, c);
+}
+/** Lit windows for building walls (use as an emissive map). */
+function windowTexture(T, colors, seed = 11) {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, 64, 128);
+    const rnd = seeded(seed);
+    for (let y = 4; y < 124; y += 10)
+        for (let x = 4; x < 60; x += 9) {
+            const r = rnd();
+            if (r > 0.62)
+                continue;
+            g.fillStyle = r < 0.08 ? colors.neon : r < 0.4 ? colors.light : '#3a3020';
+            g.globalAlpha = r < 0.4 ? 0.9 : 0.5;
+            g.fillRect(x, y, 5, 6);
+        }
+    return done(T, c);
+}
+/** A vertical neon sign, one glyph per row (the noodle bar's ラーメン by default). */
+function neonSignTexture(T, glyphs = ['ラ', 'ー', 'メ', 'ン'], color = '#ff2bd6', ink = '#ffd0f4') {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#100318';
+    g.fillRect(0, 0, 64, 256);
+    g.strokeStyle = color;
+    g.lineWidth = 4;
+    g.strokeRect(4, 4, 56, 248);
+    g.fillStyle = ink;
+    g.font = 'bold 44px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const step = 240 / glyphs.length;
+    glyphs.forEach((ch, i) => g.fillText(ch, 32, 8 + step * (i + 0.5)));
+    return done(T, c);
+}
+
+__m["ui/gfx/city"] = { skylineTexture, windowTexture, neonSignTexture };
+})();
 // ---- ui/scenes/map3d ----
 (() => {
 const { PALETTES } = __m["ui/tacticsArt"];
+const { windowTexture } = __m["ui/gfx/city"];
 const { disposeObject } = __m["ui/gfx/dispose"];
 const { makeRain } = __m["ui/gfx/rain3d"];
 const { registerScene } = __m["ui/gfx/stage"];
@@ -12887,29 +13012,6 @@ function nodeShape(T, type, color, mats) {
         }
     }
     return g;
-}
-/** Lit windows for street buildings (emissive map). */
-function windowTexture(T, p) {
-    const c = document.createElement('canvas');
-    c.width = 64;
-    c.height = 128;
-    const g = c.getContext('2d');
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, 64, 128);
-    let seed = 11;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let y = 4; y < 124; y += 10)
-        for (let x = 4; x < 60; x += 9) {
-            const r = rnd();
-            if (r > 0.62)
-                continue;
-            g.fillStyle = r < 0.08 ? p.neon : r < 0.4 ? p.light : '#3a3020';
-            g.globalAlpha = r < 0.4 ? 0.9 : 0.5;
-            g.fillRect(x, y, 5, 6);
-        }
-    const tex = new T.CanvasTexture(c);
-    tex.colorSpace = T.SRGBColorSpace;
-    return tex;
 }
 function mapScene(ctx, first) {
     const T = ctx.T;
@@ -13364,6 +13466,7 @@ __m["ui/scenes/map3d"] = { MAP_SCENE, NODE_COLOR, map3d };
 })();
 // ---- ui/scenes/safehouse3d ----
 (() => {
+const { neonSignTexture, skylineTexture } = __m["ui/gfx/city"];
 const { disposeObject } = __m["ui/gfx/dispose"];
 const { makeRain } = __m["ui/gfx/rain3d"];
 const { registerScene } = __m["ui/gfx/stage"];
@@ -13384,8 +13487,6 @@ function placeOf(view) {
         return 'locker';
     return 'hub';
 }
-/** The view a tap on a place opens (the hub's menu buttons). */
-const VIEW_OF = { desk: 'deck', locker: 'gear', board: 'jobs', door: 'ripperdoc', phone: 'market', mirror: 'skills' };
 /** Camera poses: where it stands and what it looks at. */
 const POSE = {
     hub: { pos: [0, 1.85, 5.2], look: [0, 1.15, -1] },
@@ -13396,64 +13497,11 @@ const POSE = {
     phone: { pos: [1.3, 1.5, 1.2], look: [2.95, 1.35, 0.35] },
     mirror: { pos: [-1.0, 1.55, 0.6], look: [-2.97, 1.55, -1.0] },
 };
-let live = null;
+let livePlace = null;
 const safehouse3d = {
-    /** Screen position of a place (checks). */
-    placeToScreen: (p) => live?.placeToScreen(p) ?? null,
+    /** The place the camera is at or heading to (checks). */
+    place: () => livePlace,
 };
-/** The city through the window: towers with lit windows on a dusk sky. */
-function skylineTexture(T) {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 256;
-    const g = c.getContext('2d');
-    const sky = g.createLinearGradient(0, 0, 0, 256);
-    sky.addColorStop(0, '#12052b');
-    sky.addColorStop(0.65, '#3a0f55');
-    sky.addColorStop(1, '#7a1a6a');
-    g.fillStyle = sky;
-    g.fillRect(0, 0, 512, 256);
-    let seed = 3;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let layer = 0; layer < 2; layer++) {
-        for (let x = 0; x < 512;) {
-            const w = 24 + rnd() * 50, h = (layer ? 80 : 40) + rnd() * (layer ? 140 : 90);
-            g.fillStyle = layer ? '#0c0420' : '#24104a';
-            g.fillRect(x, 256 - h, w, h);
-            for (let wy = 256 - h + 6; wy < 250; wy += 9)
-                for (let wx = x + 4; wx < x + w - 4; wx += 7) {
-                    if (rnd() < (layer ? 0.32 : 0.18)) {
-                        g.fillStyle = rnd() < 0.15 ? '#29e0ff' : rnd() < 0.25 ? '#ff2bd6' : '#ffd36a';
-                        g.fillRect(wx, wy, 3, 4);
-                    }
-                }
-            x += w + rnd() * 6;
-        }
-    }
-    const t = new T.CanvasTexture(c);
-    t.colorSpace = T.SRGBColorSpace;
-    return t;
-}
-/** A vertical neon sign (the noodle bar's ラーメン), as a texture. */
-function neonTexture(T) {
-    const c = document.createElement('canvas');
-    c.width = 64;
-    c.height = 256;
-    const g = c.getContext('2d');
-    g.fillStyle = '#100318';
-    g.fillRect(0, 0, 64, 256);
-    g.strokeStyle = '#ff2bd6';
-    g.lineWidth = 4;
-    g.strokeRect(4, 4, 56, 248);
-    g.fillStyle = '#ffd0f4';
-    g.font = 'bold 44px sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    ['ラ', 'ー', 'メ', 'ン'].forEach((ch, i) => g.fillText(ch, 32, 36 + i * 60));
-    const t = new T.CanvasTexture(c);
-    t.colorSpace = T.SRGBColorSpace;
-    return t;
-}
 function safehouseScene(ctx, first) {
     const T = ctx.T;
     const high = ctx.quality.tier === 'high';
@@ -13463,10 +13511,9 @@ function safehouseScene(ctx, first) {
     const root = new T.Group();
     scene.add(root);
     const textures = [];
-    let place = placeOf(first.view);
+    let place = livePlace = placeOf(first.view);
     const cam = { pos: new T.Vector3(...POSE[place].pos), look: new T.Vector3(...POSE[place].look), moving: false, back: 1 };
     let rect = { left: 0, top: 0, w: 1, h: 1 };
-    let hovered = null;
     // ---------- Materials and helpers ----------
     const mat = (color, extra = {}) => new T.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0.05, ...extra });
     const glow = (color, k = 1.2) => new T.MeshStandardMaterial({ color: '#000', emissive: color, emissiveIntensity: k });
@@ -13477,15 +13524,7 @@ function safehouseScene(ctx, first) {
         parent.add(o);
         return o;
     };
-    /** Pickable places: their meshes light up on hover and open their view on tap. */
-    const places = new Map();
-    const placeGroup = (p, anchor) => {
-        const g = new T.Group();
-        g.userData.place = p;
-        root.add(g);
-        places.set(p, { group: g, mats: [], anchor: new T.Vector3(...anchor) });
-        return g;
-    };
+    const group = () => { const g = new T.Group(); root.add(g); return g; };
     // ---------- The room ----------
     const wall = mat('#2a1450'), floorM = mat('#1d0f33', { roughness: 0.6 }), trim = mat('#3b1d6b');
     const floor = new T.Mesh(new T.PlaneGeometry(6, 5), floorM);
@@ -13513,7 +13552,7 @@ function safehouseScene(ctx, first) {
     const city = new T.Mesh(new T.PlaneGeometry(7, 3.5), new T.MeshBasicMaterial({ map: sky }));
     city.position.set(-0.6, 1.9, -5.5);
     root.add(city);
-    const neonTex = neonTexture(T);
+    const neonTex = neonSignTexture(T);
     textures.push(neonTex);
     const sign = new T.Mesh(new T.PlaneGeometry(0.32, 1.25), new T.MeshBasicMaterial({ map: neonTex }));
     sign.position.set(0.05, 1.75, -3.1);
@@ -13544,7 +13583,7 @@ function safehouseScene(ctx, first) {
     cat.position.set(-1.0, 1.01, -2.32);
     root.add(cat);
     // Desk: the deck, a monitor, the chip pile.
-    const desk = placeGroup('desk', [1.45, 1.1, -1.5]);
+    const desk = group();
     const deskM = mat('#3b2a5c');
     box(1.7, 0.06, 0.8, deskM, [1.95, 0.76, -1.75], desk);
     for (const [x, z] of [[1.15, -2.1], [2.75, -2.1], [1.15, -1.4], [2.75, -1.4]])
@@ -13559,9 +13598,8 @@ function safehouseScene(ctx, first) {
     deckBody.add(deckStripe);
     const chips = new T.Group();
     desk.add(chips);
-    places.get('desk').mats.push(deskM);
     // Locker (left back corner) with the rig hanging inside the open door.
-    const locker = placeGroup('locker', [-2.45, 2.2, -1.95]);
+    const locker = group();
     const lockerM = mat('#4a4f66', { metalness: 0.4, roughness: 0.5 });
     box(0.75, 2.0, 0.6, lockerM, [-2.6, 1.0, -2.15], locker);
     const lockerDoor = box(0.05, 1.9, 0.56, lockerM, [-2.2, 1.0, -1.82], locker);
@@ -13570,16 +13608,14 @@ function safehouseScene(ctx, first) {
     rigStrap.position.set(-2.55, 1.35, -1.86);
     locker.add(rigStrap);
     box(0.36, 0.2, 0.1, mat('#2a1408'), [-2.55, 1.12, -1.86], locker);
-    places.get('locker').mats.push(lockerM);
     // Job board above the desk: a card per fixer.
-    const board = placeGroup('board', [1.75, 2.35, -2.45]);
+    const board = group();
     const boardM = mat('#6b4520');
     box(1.2, 0.8, 0.04, boardM, [1.75, 1.8, -2.48], board);
     const cards = new T.Group();
     board.add(cards);
-    places.get('board').mats.push(boardM);
     // Clinic door (right wall) with a sign.
-    const door = placeGroup('door', [2.95, 2.35, -0.6]);
+    const door = group();
     const doorM = mat('#3a1d2a');
     box(0.06, 2.1, 1.0, doorM, [2.98, 1.05, -0.6], door);
     box(0.08, 0.06, 0.06, glow('#ffe83b', 1), [2.93, 1.05, -0.98], door);
@@ -13587,18 +13623,15 @@ function safehouseScene(ctx, first) {
     doorSign.position.set(2.94, 2.2, -0.6);
     doorSign.rotation.y = -Math.PI / 2;
     door.add(doorSign);
-    places.get('door').mats.push(doorM);
     // Wall phone (right wall, by the desk): the market.
-    const phone = placeGroup('phone', [2.95, 1.75, 0.35]);
+    const phone = group();
     const phoneM = mat('#1a1a26', { metalness: 0.3 });
     box(0.06, 0.34, 0.2, phoneM, [2.97, 1.35, 0.35], phone);
     box(0.04, 0.06, 0.12, glow('#ff2bd6', 1.2), [2.93, 1.45, 0.35], phone);
-    places.get('phone').mats.push(phoneM);
     // Mirror (left wall over the bed head).
-    const mirror = placeGroup('mirror', [-2.95, 2.25, -1.0]);
+    const mirror = group();
     const mirrorM = mat('#9fb8ff', { metalness: 0.9, roughness: 0.08 });
     box(0.03, 0.9, 0.6, mirrorM, [-2.99, 1.55, -1.0], mirror);
-    places.get('mirror').mats.push(mirrorM);
     // ---------- Lights ----------
     root.add(new T.AmbientLight('#6a4aa8', 0.9 * Math.PI));
     const lamp = new T.PointLight('#ffd09a', 6 * Math.PI, 6, 2);
@@ -13645,7 +13678,7 @@ function safehouseScene(ctx, first) {
             goTo(target, snap);
     }
     function goTo(p, snap) {
-        place = p;
+        place = livePlace = p;
         const pos = new T.Vector3(...POSE[p].pos), look = new T.Vector3(...POSE[p].look);
         if (p === 'hub')
             pos.sub(look).multiplyScalar(cam.back).add(look);
@@ -13696,43 +13729,6 @@ function safehouseScene(ctx, first) {
     }
     frameView();
     apply(first, true);
-    // ---------- Picking ----------
-    const ray = new T.Raycaster();
-    function pick(x, y) {
-        if (place !== 'hub')
-            return null;
-        ray.setFromCamera(new T.Vector2((x / ctx.width) * 2 - 1, -(y / ctx.height) * 2 + 1), camera);
-        for (const hit of ray.intersectObjects([...places.values()].map((p) => p.group), true)) {
-            let o = hit.object;
-            while (o && !o.userData.place)
-                o = o.parent;
-            if (o)
-                return o.userData.place;
-        }
-        return null;
-    }
-    function setHover(p) {
-        if (p === hovered)
-            return;
-        hovered = p;
-        for (const [k, v] of places)
-            for (const m of v.mats) {
-                m.emissive.set(k === p ? '#ff2bd6' : '#000000');
-                m.emissiveIntensity = k === p ? 0.35 : 0;
-            }
-        ctx.canvas.style.cursor = p ? 'pointer' : '';
-        ctx.invalidate();
-    }
-    live = {
-        placeToScreen(p) {
-            const v = p === 'hub' ? null : places.get(p);
-            if (!v)
-                return null;
-            camera.updateMatrixWorld();
-            const q = v.group.children[0].getWorldPosition(new T.Vector3()).project(camera);
-            return { x: (q.x * 0.5 + 0.5) * ctx.width, y: (-q.y * 0.5 + 0.5) * ctx.height };
-        },
-    };
     return {
         scene,
         camera,
@@ -13749,30 +13745,12 @@ function safehouseScene(ctx, first) {
             return cam.moving ? true : 'ambient';
         },
         resize() { frameView(); goTo(place, true); },
-        anchor(k) {
-            if (!k.startsWith('place:') || place !== 'hub')
-                return null;
-            const a = places.get(k.slice(6))?.anchor;
-            if (!a)
-                return null;
-            // Hide tags that fall outside the room's window.
-            camera.updateMatrixWorld();
-            const q = a.clone().project(camera), sx = (q.x * 0.5 + 0.5) * ctx.width, sy = (-q.y * 0.5 + 0.5) * ctx.height;
-            return sx >= rect.left && sx <= rect.left + rect.w && sy >= rect.top && sy <= rect.top + rect.h ? a : null;
-        },
         scissor() {
             // The hub draws the room only in its window; other views fill the screen behind their panels.
             return place === 'hub' && !cam.moving && (rect.w < ctx.width || rect.h < ctx.height) ? { x: rect.left, y: rect.top, w: rect.w, h: rect.h, clear: '#1b0b3a' } : null;
         },
-        hover(x, y) { setHover(pick(x, y)); },
-        tap(x, y) {
-            const p = pick(x, y);
-            if (p)
-                document.querySelector(`#app [data-sh="${VIEW_OF[p]}"]`)?.click();
-        },
         dispose() {
-            live = null;
-            ctx.canvas.style.cursor = '';
+            livePlace = null;
             for (const t of textures)
                 t.dispose();
             disposeObject(root);
@@ -13783,6 +13761,307 @@ function safehouseScene(ctx, first) {
 registerScene(SAFEHOUSE_SCENE, safehouseScene);
 
 __m["ui/scenes/safehouse3d"] = { SAFEHOUSE_SCENE, placeOf, safehouse3d };
+})();
+// ---- ui/scenes/title3d ----
+(() => {
+const { neonSignTexture, skylineTexture, windowTexture } = __m["ui/gfx/city"];
+const { disposeObject } = __m["ui/gfx/dispose"];
+const { makeRain } = __m["ui/gfx/rain3d"];
+const { registerScene } = __m["ui/gfx/stage"];
+const TITLE_SCENE = 'title';
+/** Width of every band; the camera's x wraps at this. */
+const W = 100;
+/** Drift speed in world units per second. */
+const DRIFT = 0.7;
+/** One window texture tile covers this many units across and up. */
+const TILE_U = 1.6, TILE_V = 3.2;
+const BANDS = [
+    { z: [-50, -38], h: [7, 24], w: [3, 6], gap: 0.6, signs: 0, blinkAbove: 17 },
+    { z: [-30, -20], h: [4, 14], w: [2.5, 5], gap: 1.0, signs: 5, blinkAbove: 11 },
+    { z: [-14, -8], h: [1.2, 4.5], w: [2, 4.5], gap: 1.4, signs: 3, blinkAbove: 99 },
+];
+const SIGNS = [
+    { glyphs: ['ラ', 'ー', 'メ', 'ン'], color: '#ff2bd6', ink: '#ffd0f4' },
+    { glyphs: ['ホ', 'テ', 'ル'], color: '#29e0ff', ink: '#d8fbff' },
+    { glyphs: ['バ', 'ー'], color: '#ffe83b', ink: '#fff7c8' },
+    { glyphs: ['薬', '局'], color: '#39ff88', ink: '#d8ffe8' },
+];
+/** Towers for one band, as a single geometry with per-tower window UVs. */
+function buildBand(T, spec, rnd) {
+    const pos = [], uv = [], idx = [];
+    const signs = [], blinks = [];
+    const quad = (v, u0, u1, v1) => {
+        const b = pos.length / 3;
+        for (const p of v)
+            pos.push(...p);
+        uv.push(u0, 0, u1, 0, u1, v1, u0, v1);
+        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    };
+    const towers = [];
+    for (let x = -W / 2; x < W / 2;) {
+        const w = spec.w[0] + rnd() * (spec.w[1] - spec.w[0]);
+        if (x + w > W / 2)
+            break;
+        const d = w * (0.7 + rnd() * 0.6);
+        const z = spec.z[0] + rnd() * (spec.z[1] - spec.z[0]);
+        const h = spec.h[0] + Math.pow(rnd(), 1.6) * (spec.h[1] - spec.h[0]);
+        const cx = x + w / 2, x0 = x, x1 = x + w, z0 = z - d / 2, z1 = z + d / 2;
+        const u = Math.floor(rnd() * 8) / 8, hv = h / TILE_V;
+        quad([[x0, 0, z1], [x1, 0, z1], [x1, h, z1], [x0, h, z1]], u, u + w / TILE_U, hv); // front
+        quad([[x1, 0, z1], [x1, 0, z0], [x1, h, z0], [x1, h, z1]], u, u + d / TILE_U, hv); // right
+        quad([[x1, 0, z0], [x0, 0, z0], [x0, h, z0], [x1, h, z0]], u, u + w / TILE_U, hv); // back
+        quad([[x0, 0, z0], [x0, 0, z1], [x0, h, z1], [x0, h, z0]], u, u + d / TILE_U, hv); // left
+        quad([[x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0]], 0.01, 0.01, 0.01); // roof: a dark texel
+        towers.push({ x: cx, z: z1, w, h });
+        if (h > spec.blinkAbove)
+            blinks.push(cx, h + 0.3, z);
+        x += w + spec.gap * (0.3 + rnd());
+    }
+    // Neon signs on the fronts of towers tall enough to carry one, spread along the band.
+    const tall = towers.filter((t) => t.h > 4);
+    for (let i = 0; i < spec.signs && tall.length; i++) {
+        const t = tall[Math.floor(((i + rnd() * 0.6) / spec.signs) * tall.length) % tall.length];
+        signs.push({ x: t.x + (rnd() - 0.5) * (t.w - 1), y: Math.max(1.6, Math.min(t.h - 1.6, 2.2 + rnd() * (t.h - 4))), z: t.z + 0.06, kind: i % SIGNS.length });
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return { geo, signs, blinks };
+}
+function titleScene(ctx, first) {
+    const T = ctx.T;
+    const high = ctx.quality.tier === 'high';
+    const still = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const scene = new T.Scene();
+    scene.background = new T.Color('#12052b');
+    scene.fog = new T.Fog('#1c0836', 18, 75);
+    const camera = new T.PerspectiveCamera(50, 1, 0.1, 140);
+    scene.add(camera);
+    const root = new T.Group();
+    scene.add(root);
+    const textures = [];
+    const materials = [];
+    const track = (m) => { materials.push(m); return m; };
+    root.add(new T.HemisphereLight('#8a6aff', '#100818', 1.1));
+    // The far skyline: the safehouse window's city, tiled and fog-free behind everything.
+    const skyTex = skylineTexture(T);
+    skyTex.wrapS = T.RepeatWrapping;
+    skyTex.repeat.set(4, 1);
+    textures.push(skyTex);
+    const SKY_TILE = 60;
+    const skyline = new T.Mesh(new T.PlaneGeometry(SKY_TILE * 4, 30), track(new T.MeshBasicMaterial({ map: skyTex, fog: false })));
+    skyline.position.set(0, 11, -62);
+    root.add(skyline);
+    // Bands of towers, two copies each.
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const win = windowTexture(T, { light: '#ffd36a', neon: '#29e0ff' });
+    win.wrapS = win.wrapT = T.RepeatWrapping;
+    textures.push(win);
+    const towerM = track(new T.MeshStandardMaterial({ color: '#150b26', roughness: 0.85, metalness: 0.15, emissive: '#ffffff', emissiveMap: win, emissiveIntensity: 0.75 }));
+    const signMats = SIGNS.map((s) => { const t = neonSignTexture(T, s.glyphs, s.color, s.ink); textures.push(t); return track(new T.MeshBasicMaterial({ map: t })); });
+    const signGeo = new T.PlaneGeometry(0.75, 3);
+    const blinkM = track(new T.PointsMaterial({ color: '#ff2040', size: high ? 0.5 : 0.7, transparent: true, opacity: 1, depthWrite: false }));
+    const bands = [];
+    for (const spec of BANDS) {
+        const b = buildBand(T, spec, rnd);
+        const copies = [];
+        for (let c = 0; c < 2; c++) {
+            const g = new T.Group();
+            g.add(new T.Mesh(b.geo, towerM));
+            for (const s of b.signs) {
+                const m = new T.Mesh(signGeo, signMats[s.kind]);
+                m.position.set(s.x, s.y, s.z);
+                g.add(m);
+            }
+            if (b.blinks.length) {
+                const pg = new T.BufferGeometry();
+                pg.setAttribute('position', new T.Float32BufferAttribute(b.blinks, 3));
+                g.add(new T.Points(pg, blinkM));
+            }
+            root.add(g);
+            copies.push(g);
+        }
+        bands.push(copies);
+    }
+    // Streets between the bands: glowing strips of traffic, long enough to follow the camera in steps of W.
+    const streets = new T.Group();
+    root.add(streets);
+    for (const [z, color, k] of [[-34, '#ffae3b', 0.55], [-17, '#ff3b5c', 0.45]]) {
+        const strip = new T.Mesh(new T.PlaneGeometry(W * 3, 0.5), track(new T.MeshBasicMaterial({ color, transparent: true, opacity: k, depthWrite: false })));
+        strip.rotation.x = -Math.PI / 2;
+        strip.position.set(0, 0.05, z);
+        streets.add(strip);
+    }
+    const ground = new T.Mesh(new T.PlaneGeometry(W * 3, 80), track(new T.MeshStandardMaterial({ color: '#0a0514', roughness: 0.9 })));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.z = -30;
+    streets.add(ground);
+    // Flying cars: small bodies with a light, crossing at different heights and speeds.
+    const CARS = high ? 10 : 6;
+    const carMesh = new T.InstancedMesh(new T.BoxGeometry(0.9, 0.22, 0.4), track(new T.MeshBasicMaterial({ color: '#ffffff' })), CARS);
+    const cars = Array.from({ length: CARS }, (_, i) => ({ x: (rnd() - 0.5) * 80, y: 8 + rnd() * 9, z: -4 - rnd() * 26, v: (i % 2 ? 1 : -1) * (2.5 + rnd() * 4) }));
+    const carColor = new T.Color();
+    cars.forEach((c, i) => carMesh.setColorAt(i, carColor.set(c.v > 0 ? '#ff4060' : '#d8fbff')));
+    root.add(carMesh);
+    const carM = new T.Matrix4();
+    const rain = makeRain(T, { count: high ? 900 : 380, width: 34, depth: 16, height: 16, speed: 11, color: '#b9a6ff', size: 0.06, opacity: 0.5 });
+    root.add(rain.object);
+    // Dimmer for screens that use the city as a backdrop.
+    const veil = new T.Mesh(new T.PlaneGeometry(4, 4), track(new T.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false })));
+    veil.position.z = -0.3;
+    veil.renderOrder = 999;
+    camera.add(veil);
+    const veilM = veil.material;
+    const setDim = (dim) => { veilM.opacity = dim ? 0.55 : 0; };
+    setDim(first.dim);
+    let camX = 0;
+    function place() {
+        camera.position.set(camX, 5.5, 10);
+        camera.lookAt(camX + 3, 5, -20);
+        // Each band: the copy nearest the camera, and the next one on the side the camera leans to.
+        for (const [a, b] of bands) {
+            const near = Math.round(camX / W) * W;
+            a.position.x = near;
+            b.position.x = camX >= near ? near + W : near - W;
+        }
+        // Parallax: 0.6 × W is exactly one skyline tile, so the wrap at W is seamless.
+        skyline.position.x = camX - ((camX * 0.6) % SKY_TILE);
+        streets.position.x = Math.round(camX / W) * W;
+        rain.object.position.set(camX + 2, -1, -1);
+        for (let i = 0; i < CARS; i++) {
+            const c = cars[i];
+            const rel = ((c.x - camX + W / 2) % W + W) % W - W / 2;
+            carMesh.setMatrixAt(i, carM.makeTranslation(camX + rel, c.y, c.z));
+        }
+        carMesh.instanceMatrix.needsUpdate = true;
+    }
+    function frameView() {
+        camera.aspect = ctx.width / Math.max(1, ctx.height);
+        // Narrow (phone) screens: a wider vertical view so the towers still read as a skyline.
+        camera.fov = camera.aspect < 0.8 ? 62 : 50;
+        camera.updateProjectionMatrix();
+    }
+    frameView();
+    place();
+    return {
+        scene,
+        camera,
+        ambientFps: high ? 30 : 20,
+        update(next) { setDim(next.dim); ctx.invalidate(); },
+        frame(dt, now) {
+            if (still)
+                return false;
+            camX = (camX + dt * DRIFT) % W;
+            for (const c of cars)
+                c.x = (c.x + c.v * dt + W) % W;
+            rain.step(dt);
+            blinkM.opacity = Math.sin(now / 420) > 0.2 ? 1 : 0.15;
+            place();
+            return 'ambient';
+        },
+        resize() { frameView(); place(); },
+        dispose() {
+            for (const t of textures)
+                t.dispose();
+            for (const m of materials)
+                m.dispose();
+            disposeObject(root);
+            disposeObject(veil);
+            scene.background = null;
+        },
+    };
+}
+registerScene(TITLE_SCENE, titleScene);
+
+__m["ui/scenes/title3d"] = { TITLE_SCENE };
+})();
+// ---- ui/transition ----
+(() => {
+const GLYPHS = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789:.=*+<>';
+const MS = { jackin: 720, jackout: 640, fade: 260 };
+const SIZE = 18;
+let active = null;
+/** Play a transition over the screen that was just rendered. A new one replaces any still playing. */
+function playTransition(kind) {
+    stop();
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+        kind = 'fade';
+    const canvas = document.createElement('canvas');
+    canvas.id = 'wipe';
+    canvas.dataset.kind = kind;
+    canvas.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(canvas);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth, h = window.innerHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    const g = canvas.getContext('2d');
+    if (!g) {
+        canvas.remove();
+        return;
+    }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.font = `${SIZE}px monospace`;
+    const cols = Math.ceil(w / SIZE);
+    // Each column starts a little later than the last one, plus some jitter, so the edge is ragged.
+    const delay = Array.from({ length: cols }, () => Math.random() * 0.35);
+    const glyph = () => GLYPHS[(Math.random() * GLYPHS.length) | 0];
+    const t0 = performance.now();
+    const draw = (now) => {
+        const k = Math.min(1, (now - t0) / MS[kind]);
+        g.clearRect(0, 0, w, h);
+        if (kind === 'fade') {
+            g.fillStyle = `rgba(0, 0, 0, ${1 - k * k})`;
+            g.fillRect(0, 0, w, h);
+            return k < 1;
+        }
+        const down = kind === 'jackin';
+        for (let i = 0; i < cols; i++) {
+            // q: how far this column has uncovered, 0..1 (eased).
+            const q0 = Math.max(0, Math.min(1, (k - delay[i]) / (1 - 0.35)));
+            const q = q0 * q0 * (3 - 2 * q0);
+            const edge = down ? q * (h + SIZE * 6) : h - q * (h + SIZE * 6);
+            // The still-covered part of the column.
+            g.fillStyle = down ? '#000' : '#05030c';
+            if (down)
+                g.fillRect(i * SIZE, edge, SIZE, h - edge);
+            else
+                g.fillRect(i * SIZE, 0, SIZE, Math.max(0, edge));
+            // A trail of glyphs at the moving edge, bright at the head.
+            for (let j = 0; j < 6; j++) {
+                const y = down ? edge - j * SIZE : edge + j * SIZE;
+                if (y < -SIZE || y > h + SIZE)
+                    continue;
+                const a = (1 - j / 6) * (1 - k * 0.6);
+                g.fillStyle = j === 0 ? `rgba(234, 255, 242, ${a})` : down ? `rgba(57, 255, 136, ${a})` : `rgba(185, 214, 255, ${a})`;
+                g.fillText(glyph(), i * SIZE, y);
+            }
+        }
+        return k < 1;
+    };
+    draw(t0);
+    const loop = (now) => {
+        if (!active)
+            return;
+        if (draw(now))
+            active.raf = requestAnimationFrame(loop);
+        else
+            stop();
+    };
+    active = { canvas, raf: requestAnimationFrame(loop) };
+}
+function stop() {
+    if (!active)
+        return;
+    cancelAnimationFrame(active.raf);
+    active.canvas.remove();
+    active = null;
+}
+
+__m["ui/transition"] = { playTransition };
 })();
 // ---- ui/main ----
 (() => {
@@ -13812,6 +14091,8 @@ const { netPalette } = __m["ui/scenes/constructs"];
 const { NET_SCENE, net3d } = __m["ui/scenes/net3d"];
 const { MAP_SCENE, map3d } = __m["ui/scenes/map3d"];
 const { SAFEHOUSE_SCENE, safehouse3d } = __m["ui/scenes/safehouse3d"];
+const { TITLE_SCENE } = __m["ui/scenes/title3d"];
+const { playTransition } = __m["ui/transition"];
 const { activeDeck, activeRig, fixerUnlocked } = __m["engine/profile"];
 const { tacticsTileToScreen } = __m["ui/scenes/tactics3d"];
 const { tc } = __m["ui/tacticsCtl"];
@@ -14069,7 +14350,7 @@ function renderTitle() {
     <div class="title-screen">
       <div class="title-art">
         <h1 class="logo" data-text="NETRUNNER">NETRUNNER</h1>${STAGE_DEBUG ? '<span class="stage-tag" data-anchor="debug:cube">STAGE</span>' : ''}
-        <div class="tagline">prototype · v0.28</div>
+        <div class="tagline">prototype · v0.30</div>
       </div>
       <p class="pitch">Jack in. Crack the ICE. Get out before they trace you.</p>
       ${profile.runs ? `<p class="stash-line">¤ ${profile.credits} · ▤ ${profile.data} · ${profile.contractsDone} contracts done</p>` : ''}
@@ -14293,7 +14574,25 @@ function render() {
     app.innerHTML = html + (showHelp ? renderHelp() : '') + (savePanel && screen === 'title' ? renderSavePanel() : '');
     mountArt();
     const key = sceneFor();
-    showScene(key, key === NET_SCENE ? netState() : key === MAP_SCENE ? mapState() : key === SAFEHOUSE_SCENE ? safehouseState() : { screen: cls.replace('screen-', '') });
+    const on = showScene(key, key === NET_SCENE ? netState() : key === MAP_SCENE ? mapState() : key === SAFEHOUSE_SCENE ? safehouseState() : key === TITLE_SCENE ? { dim: screen !== 'title' } : { screen: cls.replace('screen-', '') });
+    rain.setActive(!on);
+    transitionTo(on ? key : null);
+}
+let lastScene = null;
+let lastRealm = 'meat';
+/** Which side of the jack the current screen is on. */
+function realm() {
+    if (screen !== 'run' || run.phase === 'over')
+        return 'meat';
+    const world = run.phase === 'combat' && combat ? combat.world : run.world;
+    return world === 'street' ? 'meat' : 'net';
+}
+function transitionTo(key) {
+    const now = realm();
+    if (key && lastScene && (key !== lastScene || now !== lastRealm))
+        playTransition(now === lastRealm ? 'fade' : now === 'net' ? 'jackin' : 'jackout');
+    lastScene = key;
+    lastRealm = now;
 }
 // ---------- 3D stage ----------
 // Which 3D scene goes behind the current screen (null: the 2D screen as before).
@@ -14313,7 +14612,8 @@ function sceneFor() {
         return SAFEHOUSE_SCENE;
     if (STAGE_DEBUG === 'debug-all' || (STAGE_DEBUG === 'debug' && screen === 'title'))
         return DEBUG_SCENE;
-    return null;
+    // The title, and screens with no scene of their own (practice room list, end of a run): the city.
+    return TITLE_SCENE;
 }
 /** A net card fight is on screen (net contracts, terminal hacks, the Dive). */
 function netFight() {
@@ -15059,8 +15359,7 @@ installKeys(app);
 // For previews and tests: window.__renderSong(id, bars, level) returns an AudioBuffer.
 window.__renderSong = renderSong;
 onAudioReady(syncMusic);
-const rain = document.getElementById('rain');
-startRain(rain, () => (rogueFight() ? 1 : screen === 'run' ? (combat ? combat.trace : run.trace) / 100 : 0));
+const rain = startRain(document.getElementById('rain'), () => (rogueFight() ? 1 : screen === 'run' ? (combat ? combat.trace : run.trace) / 100 : 0));
 initStage({
     canvas: document.getElementById('stage'),
     fxLayer: document.getElementById('stage-fx'),
@@ -15069,7 +15368,7 @@ initStage({
 });
 // Debug hooks for checks in a browser (?stage=tools gives these without the test scene).
 if (STAGE_DEBUG)
-    window.__stage = { info: stageInfo, loseContext: simulateContextLoss, tileToScreen: tacticsTileToScreen, tactics: () => tc.state, net: () => combat, netToScreen: net3d.screenOf, nodeToScreen: map3d.nodeToScreen, placeToScreen: safehouse3d.placeToScreen,
+    window.__stage = { info: stageInfo, loseContext: simulateContextLoss, tileToScreen: tacticsTileToScreen, tactics: () => tc.state, net: () => combat, netToScreen: net3d.screenOf, nodeToScreen: map3d.nodeToScreen, safehousePlace: safehouse3d.place,
         // Checks: edit the profile, start a job or dive, force the next node to a fight with given enemies, open a terminal.
         dev: {
             edit: (fn) => { fn(profile); saveProfile(); },
