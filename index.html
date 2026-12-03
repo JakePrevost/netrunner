@@ -440,6 +440,10 @@ body.meatspace #app { font-family: var(--mono); color: #fff4fd; }
 .who { display: flex; gap: 12px; align-items: center; }
 .who-portrait { width: 104px; flex: none; border: 3px solid #1b0b3a; box-shadow: 4px 4px 0 #ff2bd6; background: #2a1458; }
 .who-portrait svg { width: 100%; height: auto; display: block; }
+/* Living 3D bust over the SVG (gfx/busts.ts); hidden until its first frame. */
+.who-portrait { position: relative; }
+.who-portrait canvas.bust { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; }
+.who-portrait canvas.bust[data-live] { opacity: 1; }
 .who-role { font-size: 10px; font-weight: 800; letter-spacing: 0.16em; color: var(--crypto); text-transform: uppercase; }
 .who-name { font-size: 20px; font-weight: 900; color: var(--yellow); line-height: 1.1; }
 .who-line { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: #e9dcff; }
@@ -677,6 +681,9 @@ body.street .timing-overlay, body.street .banner { --green: #ffb13b; }
 .body-chip small { font-size: 9px; font-weight: 700; color: #7a1650; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .body-chip.filled { background: #c8ffe0; }
 .body-chip.on { background: #ffe83b; box-shadow: 3px 3px 0 #29e0ff; }
+/* 3D: the body map is a window onto the clinic scene (the hologram draws behind it). */
+.body-map.body-3d { max-height: 56vh; background: transparent; box-shadow: 5px 5px 0 #29e0ff, inset 0 0 40px rgba(10, 20, 24, 0.6); }
+.body-3d .body-chip { opacity: 0.94; }
 .wtag { display: inline-block; margin-left: 4px; padding: 1px 5px; font-size: 9px; font-weight: 900; letter-spacing: 0.08em; vertical-align: middle; border: 1.5px solid #1b0b3a; }
 .wtag.w-net { background: #1b0b3a; color: #39ff88; }
 .wtag.w-street { background: #1b0b3a; color: #ffb13b; }
@@ -1068,6 +1075,9 @@ body.has-stage #app :is(.node-panel, .panel-screen, .loadout-screen) { pointer-e
 body.has-stage.meatspace .sh-body { background: rgba(27, 11, 58, 0.82); border-radius: 4px; }
 body.has-stage.meatspace .sh-header { background: rgba(18, 6, 38, 0.8); margin: 0 -10px; padding: 8px 10px; }
 body.has-stage.meatspace #app :is(.sh-body) { pointer-events: auto; }
+/* The 3D Clinic: the panel is clear so the body map looks straight into the clinic; its text keeps a backing. */
+body.has-stage.meatspace .sh-body.clinic-3d { background: transparent; }
+body.has-stage.meatspace .clinic-3d > :is(.who, .sh-sub, .sh-hint) { background: rgba(27, 11, 58, 0.86); padding: 8px 10px; border-radius: 4px; margin: 0; }
 
 /* Title in 3D (scenes/title3d.ts): the city drifts behind the title; the practice room list and
    the end of a run sit over it dimmed. */
@@ -1107,6 +1117,13 @@ const PROGRAMS = {
     mirrorwall: { id: 'mirrorwall', name: 'Mirror Wall', cost: 2, cooldown: 1, kind: 'shield', block: 14, text: 'Block 14' },
     doppel: { id: 'doppel', name: 'Doppelganger', cost: 2, cooldown: 2, kind: 'attack', layer: 'spoof', damage: 8, weak: 2, text: '8 spoof dmg, Weak 2' },
     splice: { id: 'splice', name: 'Splice', cost: 1, cooldown: 0, kind: 'attack', layer: 'spoof', damage: 4, text: '4 spoof damage' },
+    // --- Mid to late game (sold by the dealer at rep 6–16) ---
+    shrapnel: { id: 'shrapnel', name: 'Shrapnel.exe', cost: 2, cooldown: 2, kind: 'attack', layer: 'brute', damage: 5, aoe: true, text: '5 brute to ALL' },
+    icepick: { id: 'icepick', name: 'Icepick', cost: 2, cooldown: 1, kind: 'attack', layer: 'crypto', damage: 10, text: '10 crypto damage' },
+    bloom: { id: 'bloom', name: 'Static Bloom', cost: 2, cooldown: 1, kind: 'attack', layer: 'spoof', damage: 4, aoe: true, weak: 1, text: '4 spoof to ALL, Weak 1' },
+    tapline: { id: 'tapline', name: 'Tapline', cost: 1, cooldown: 1, kind: 'attack', layer: 'crypto', damage: 4, heal: 2, text: '4 crypto dmg, repair 2' },
+    blackout: { id: 'blackout', name: 'Blackout', cost: 2, cooldown: 2, kind: 'shield', block: 8, trace: -8, text: 'Block 8, Trace -8%' },
+    kernelpanic: { id: 'kernelpanic', name: 'Kernel Panic', cost: 3, cooldown: 3, kind: 'attack', layer: 'brute', damage: 22, text: '22 brute damage' },
 };
 /** Most program slots any deck can reach (with Expansion Ports). */
 const MAX_SLOTS = 8;
@@ -1624,27 +1641,35 @@ const CYBERWARE = {
     synaptic: { id: 'synaptic', name: 'Synaptic Accelerator', slot: 'head', world: 'street', text: '+1 AP on your first turn of every street fight', price: 180, perks: [{ kind: 'ramTurn1', value: 1 }] },
     coldblood: { id: 'coldblood', name: 'Cold Blood', slot: 'head', world: 'both', text: 'Block and dodge timing 30% wider', price: 160, perks: [{ kind: 'blockWindow', value: 1.3 }] },
     seed: { id: 'seed', name: 'Burner ID Chip', slot: 'head', world: 'both', text: 'Start every run with 25 credits', price: 140, rep: 2, perks: [{ kind: 'startCredits', value: 25 }] },
+    cortex: { id: 'cortex', name: 'Overclocked Cortex', slot: 'head', world: 'net', text: '+1 RAM every turn on net jobs; −6 max Integrity', price: 960, rep: 14, perks: [{ kind: 'ramPerTurn', value: 1 }, { kind: 'maxIntegrity', value: -6 }] },
     tactical: { id: 'tactical', name: 'Tactical Co-Processor', slot: 'head', world: 'both', text: '+1 max RAM and AP', price: 480, rep: 6, streetRep: 4, perks: [{ kind: 'ramMax', value: 1 }] },
     // Eyes
     datalens: { id: 'datalens', name: 'Data Lens', slot: 'eyes', world: 'net', text: 'Exploit weak points 30% wider', price: 160, perks: [{ kind: 'exploitWindow', value: 1.3 }] },
     targeting: { id: 'targeting', name: 'Targeting Optics', slot: 'eyes', world: 'street', text: 'Aim at weak spots 30% wider', price: 160, perks: [{ kind: 'exploitWindow', value: 1.3 }] },
     lowlight: { id: 'lowlight', name: 'Low-light Optics', slot: 'eyes', world: 'street', text: 'Heat rises 1% slower per turn', price: 220, streetRep: 2, perks: [{ kind: 'traceTick', value: -1 }] },
+    sniffer: { id: 'sniffer', name: 'Packet Sniffer', slot: 'eyes', world: 'net', text: '+20% data on net jobs', price: 260, rep: 4, perks: [{ kind: 'dataBonus', value: 0.2 }] },
     threat: { id: 'threat', name: 'Threat Scanner', slot: 'eyes', world: 'both', text: 'Hits on a matching layer or armor take ×2.25', price: 380, rep: 4, streetRep: 2, perks: [{ kind: 'matchBonus', value: 0.25 }] },
     // Arms
     reflex: { id: 'reflex', name: 'Reflex Wire', slot: 'arms', world: 'both', text: 'Exploit and aim 20% wider', price: 240, perks: [{ kind: 'exploitWindow', value: 1.2 }] },
     interface: { id: 'interface', name: 'Interface Gloves', slot: 'arms', world: 'net', text: '+1 damage on every net attack', price: 320, rep: 2, perks: [{ kind: 'damageBonus', value: 1 }] },
     armblades: { id: 'armblades', name: 'Arm Blades', slot: 'arms', world: 'street', text: 'Hits on matching armor take ×2.5', price: 340, streetRep: 2, perks: [{ kind: 'matchBonus', value: 0.5 }] },
     compartment: { id: 'compartment', name: 'Forearm Compartment', slot: 'arms', world: 'street', text: '+1 gear slot on street jobs (a hidden holster in the arm)', price: 360, streetRep: 4, perks: [{ kind: 'slots', value: 1 }] },
+    smartpalm: { id: 'smartpalm', name: 'Smartlink Palm', slot: 'arms', world: 'street', text: 'Aim at weak spots 40% wider', price: 380, streetRep: 6, perks: [{ kind: 'exploitWindow', value: 1.4 }] },
     hydraulic: { id: 'hydraulic', name: 'Hydraulic Arms', slot: 'arms', world: 'street', text: '+2 damage on every street attack', price: 480, streetRep: 4, perks: [{ kind: 'damageBonus', value: 2 }] },
     // Torso
     spine: { id: 'spine', name: 'Reinforced Spine', slot: 'torso', world: 'both', text: '+8 max Integrity and Health', price: 220, perks: [{ kind: 'maxIntegrity', value: 8 }] },
     lungs: { id: 'lungs', name: 'Synthetic Lungs', slot: 'torso', world: 'street', text: '+3 Health back after every street fight', price: 240, perks: [{ kind: 'repairAfterFight', value: 3 }] },
     ghost: { id: 'ghost', name: 'Ghost Tissue', slot: 'torso', world: 'net', text: 'Trace rises 1% slower per turn', price: 260, rep: 4, perks: [{ kind: 'traceTick', value: -1 }] },
     subdermal: { id: 'subdermal', name: 'Subdermal Plating', slot: 'torso', world: 'street', text: '+2 block on shields, +4 max Health', price: 360, streetRep: 2, perks: [{ kind: 'blockBonus', value: 2 }, { kind: 'maxIntegrity', value: 4 }] },
+    lacing: { id: 'lacing', name: 'Bone Lacing', slot: 'torso', world: 'both', text: '+12 max Integrity and Health', price: 640, rep: 10, streetRep: 6, perks: [{ kind: 'maxIntegrity', value: 12 }] },
+    nanites: { id: 'nanites', name: 'Nanite Bloodstream', slot: 'torso', world: 'both', text: '+4 back after every fight, net or street', price: 720, rep: 12, streetRep: 8, perks: [{ kind: 'repairAfterFight', value: 4 }] },
     deadman: { id: 'deadman', name: "Dead Man's Switch", slot: 'torso', world: 'both', text: 'Once per run, survive a killing blow at 10', price: 360, rep: 6, perks: [{ kind: 'revive', value: 10 }] },
     // Legs
     kinetic: { id: 'kinetic', name: 'Kinetic Legs', slot: 'legs', world: 'street', text: 'Dodge timing 30% wider', price: 220, perks: [{ kind: 'blockWindow', value: 1.3 }] },
     pump: { id: 'pump', name: 'Circulatory Pump', slot: 'legs', world: 'both', text: '+2 back after every fight, net or street', price: 300, rep: 2, streetRep: 2, perks: [{ kind: 'repairAfterFight', value: 2 }] },
+    grounding: { id: 'grounding', name: 'Grounding Mesh', slot: 'legs', world: 'net', text: 'Trace drops 6% after every net fight you win', price: 320, rep: 6, perks: [{ kind: 'traceAfterFight', value: -6 }] },
+    absorbers: { id: 'absorbers', name: 'Shock Absorbers', slot: 'legs', world: 'street', text: '+2 block on Hunker, Brace and shields', price: 280, streetRep: 4, perks: [{ kind: 'blockBonus', value: 2 }] },
+    gyro: { id: 'gyro', name: 'Gyro Stabilizers', slot: 'legs', world: 'both', text: 'Exploit and aim 30% wider, block and dodge 10% wider', price: 660, rep: 8, streetRep: 6, perks: [{ kind: 'exploitWindow', value: 1.3 }, { kind: 'blockWindow', value: 1.1 }] },
     muscles: { id: 'muscles', name: 'Synthetic Muscles', slot: 'legs', world: 'street', text: '+1 AP every turn on street jobs', price: 800, streetRep: 8, perks: [{ kind: 'ramPerTurn', value: 1 }] },
 };
 const COMPONENT_SLOTS = {
@@ -1658,16 +1683,21 @@ const COMPONENTS = {
     quantum: { id: 'quantum', name: 'Quantum Core', slot: 'cpu', text: '+1 RAM every turn; Trace rises 2% faster', price: 920, rep: 12, perks: [{ kind: 'ramPerTurn', value: 1 }, { kind: 'traceTick', value: 2 }] },
     ramstick: { id: 'ramstick', name: 'RAM Stick', slot: 'memory', text: '+2 max RAM', price: 200, perks: [{ kind: 'ramMax', value: 2 }] },
     cachecore: { id: 'cachecore', name: 'Cache Core', slot: 'memory', text: '+25% data', price: 300, rep: 2, perks: [{ kind: 'dataBonus', value: 0.25 }] },
+    dimm: { id: 'dimm', name: 'Black-Market DIMM', slot: 'memory', text: '+3 max RAM; Trace rises 1% faster', price: 520, rep: 8, perks: [{ kind: 'ramMax', value: 3 }, { kind: 'traceTick', value: 1 }] },
     expansion: { id: 'expansion', name: 'Expansion Bus', slot: 'memory', text: '+1 program slot', price: 480, rep: 6, perks: [{ kind: 'slots', value: 1 }] },
     heatsink: { id: 'heatsink', name: 'Heatsink', slot: 'cooling', text: 'Trace rises 1% slower per turn', price: 220, perks: [{ kind: 'traceTick', value: -1 }] },
     coolshield: { id: 'coolshield', name: 'Coolant Shield', slot: 'cooling', text: '+2 block on every shield program', price: 300, rep: 2, perks: [{ kind: 'blockBonus', value: 2 }] },
+    phasechange: { id: 'phasechange', name: 'Phase-Change Loop', slot: 'cooling', text: '+1 block on every shield program; Trace 1% slower', price: 620, rep: 10, perks: [{ kind: 'blockBonus', value: 1 }, { kind: 'traceTick', value: -1 }] },
     cryo: { id: 'cryo', name: 'Cryo Loop', slot: 'cooling', text: 'Trace 2% slower; after a countermeasure it drops 10% lower', price: 560, rep: 4, streetRep: 4, perks: [{ kind: 'traceTick', value: -2 }, { kind: 'countermeasureReset', value: -10 }] },
 };
 const ARMOR = {
+    undersuit: { id: 'undersuit', name: 'Mesh Undersuit', text: '+4 max Health, +1 block', price: 140, perks: [{ kind: 'maxIntegrity', value: 4 }, { kind: 'blockBonus', value: 1 }] },
     jacket: { id: 'jacket', name: 'Armored Jacket', text: '+6 max Health', price: 180, perks: [{ kind: 'maxIntegrity', value: 6 }] },
     coat: { id: 'coat', name: 'Ballistic Coat', text: '+10 max Health; bulky: Heat +1%/turn', price: 300, streetRep: 2, perks: [{ kind: 'maxIntegrity', value: 10 }, { kind: 'traceTick', value: 1 }] },
     stealthsuit: { id: 'stealthsuit', name: 'Stealth Suit', text: '+3 max Health, Heat 2% slower, stashes never trapped', price: 460, streetRep: 4, perks: [{ kind: 'maxIntegrity', value: 3 }, { kind: 'traceTick', value: -2 }, { kind: 'cacheSafe', value: 1 }] },
     riot: { id: 'riot', name: 'Riot Shield', text: '+4 max Health; Brace on the grid (2 AP, block 14)', price: 220, streetRep: 2, perks: [{ kind: 'maxIntegrity', value: 4 }], brace: true },
+    thermoptic: { id: 'thermoptic', name: 'Thermoptic Cloak', text: '+2 max Health, Heat 3% slower, stashes never trapped', price: 640, streetRep: 8, perks: [{ kind: 'maxIntegrity', value: 2 }, { kind: 'traceTick', value: -3 }, { kind: 'cacheSafe', value: 1 }] },
+    carapace: { id: 'carapace', name: 'Chrome Carapace', text: '+16 max Health, +3 block; heavy: −1 max AP', price: 780, streetRep: 10, perks: [{ kind: 'maxIntegrity', value: 16 }, { kind: 'blockBonus', value: 3 }, { kind: 'ramMax', value: -1 }] },
     rig: { id: 'rig', name: 'Plated Rig', text: '+12 max Health, +2 block; heavy: −1 max AP', price: 500, streetRep: 4, perks: [{ kind: 'maxIntegrity', value: 12 }, { kind: 'blockBonus', value: 2 }, { kind: 'ramMax', value: -1 }] },
 };
 
@@ -1687,6 +1717,13 @@ const DEALER_STOCK = [
     { program: 'mirrorwall', price: 240, rep: 4 },
     { program: 'overclock', price: 260, rep: 6 },
     { program: 'doppel', price: 300, rep: 8 },
+    // Mid to late game: something new to buy all the way to the Kitsune (rep 20).
+    { program: 'shrapnel', price: 300, rep: 6 },
+    { program: 'icepick', price: 300, rep: 6 },
+    { program: 'bloom', price: 340, rep: 8 },
+    { program: 'tapline', price: 380, rep: 10 },
+    { program: 'blackout', price: 460, rep: 12 },
+    { program: 'kernelpanic', price: 680, rep: 16 },
 ];
 /** The fence buys data. Its rate (credits per data) drifts between runs. */
 const FENCE = { minRate: 0.6, maxRate: 1.4 };
@@ -2024,6 +2061,15 @@ const ARMS_STOCK = [
     { gear: 'monoblade', price: 300, rep: 6 },
     { gear: 'stim', price: 240, rep: 6 },
     { gear: 'incendiary', price: 240, rep: 8 },
+    // Grid-only gear (streetGear.ts): no card version, so it's sold here but never found on jobs.
+    { gear: 'flechette', price: 240, rep: 2 },
+    { gear: 'breacher', price: 280, rep: 4 },
+    { gear: 'revolver', price: 300, rep: 4 },
+    { gear: 'chaff', price: 180, rep: 4 },
+    { gear: 'arccaster', price: 380, rep: 6 },
+    { gear: 'marksman', price: 420, rep: 6 },
+    { gear: 'traumakit', price: 260, rep: 6 },
+    { gear: 'katana', price: 560, rep: 10 },
     // A smart rifle needs a smartlink ID scrubbed from a corporate registry: net work first.
     { gear: 'smartrifle', price: 380, rep: 4, netRep: 8 },
 ];
@@ -2809,8 +2855,14 @@ const WEAPONS = {
     shotgun: { id: 'shotgun', name: 'Shotgun', kind: 'gun', type: 'brute', damage: 13, range: 4, optimal: 2, mag: 4, modes: ['shot'], heat: 2, text: 'Brutal up close. Loud: Heat +2% a shot.' },
     smg: { id: 'smg', name: 'SMG', kind: 'gun', type: 'brute', damage: 4, range: 6, optimal: 3, mag: 24, modes: ['shot', 'burst'], splash: true, text: 'Burst fire also hits anyone next to the target.' },
     smartrifle: { id: 'smartrifle', name: 'Smart Rifle', kind: 'gun', type: 'brute', damage: 9, range: 10, optimal: 8, mag: 6, modes: ['shot', 'aimed'], smart: true, pierce: true, text: 'Guided rounds: ignore cover and armor.' },
+    flechette: { id: 'flechette', name: 'Flechette Pistol', kind: 'gun', type: 'crypto', damage: 5, range: 6, optimal: 3, mag: 10, modes: ['shot', 'aimed'], text: 'Blade rounds: beats kevlar at range.' },
+    revolver: { id: 'revolver', name: 'Heavy Revolver', kind: 'gun', type: 'brute', damage: 11, range: 6, optimal: 3, mag: 6, modes: ['shot', 'aimed'], heat: 1, text: 'Hits hard. Heat +1% a shot.' },
+    arccaster: { id: 'arccaster', name: 'Arc Caster', kind: 'gun', type: 'spoof', damage: 4, range: 4, optimal: 2, mag: 12, modes: ['shot', 'burst'], splash: true, text: 'Shock. Burst arcs to anyone next to the target.' },
+    marksman: { id: 'marksman', name: 'Marksman Rifle', kind: 'gun', type: 'brute', damage: 10, range: 12, optimal: 9, mag: 5, modes: ['shot', 'aimed'], text: 'Long range. No guidance: cover still counts.' },
     knife: { id: 'knife', name: 'Combat Knife', kind: 'melee', type: 'crypto', damage: 8, range: 1, optimal: 1, text: 'Blade. Beats kevlar.' },
     monoblade: { id: 'monoblade', name: 'Monoblade', kind: 'melee', type: 'crypto', damage: 9, range: 1, optimal: 1, text: 'A blade one molecule thick.' },
+    breacher: { id: 'breacher', name: 'Breaching Hammer', kind: 'melee', type: 'brute', damage: 10, range: 1, optimal: 1, stagger: 1, text: 'Ballistic. Stagger 1 on a hit.' },
+    katana: { id: 'katana', name: 'Thermal Katana', kind: 'melee', type: 'crypto', damage: 12, range: 1, optimal: 1, text: 'A heated edge. The best blade money can buy.' },
     baton: { id: 'baton', name: 'Shock Baton', kind: 'melee', type: 'spoof', damage: 4, range: 1, optimal: 1, text: 'Shock. Finishes people on non-lethal jobs.' },
 };
 /** Mods fit guns, two per gun. Prices sit in the range of the old Mk II/III upgrades (80/180 intel). */
@@ -2854,6 +2906,8 @@ const BELT_ITEMS = {
     incendiary: { id: 'incendiary', name: 'Incendiary', kind: 'grenade', charges: 1, ap: 1, range: 5, radius: 1, burn: { dmg: 3, turns: 3 }, text: 'Burn 3 a turn for 3 turns in a 3×3 blast.' },
     smoke: { id: 'smoke', name: 'Smoke Grenade', kind: 'smoke', charges: 2, ap: 2, range: 5, radius: 1, heat: -12, text: 'Blocks sight in a 3×3 cloud for 2 turns, Heat −12%.' },
     stim: { id: 'stim', name: 'Combat Stim', kind: 'stim', charges: 1, ap: 0, gainAp: 2, heat: 4, text: '+2 AP now, Heat +4%.' },
+    traumakit: { id: 'traumakit', name: 'Trauma Kit', kind: 'medkit', charges: 1, ap: 2, heal: 14, text: 'Heal 14.' },
+    chaff: { id: 'chaff', name: 'Chaff', kind: 'smoke', charges: 3, ap: 2, range: 5, radius: 1, heat: -6, text: 'Blocks sight in a 3×3 cloud for 2 turns, Heat −6%. Three per job.' },
     medkit: { id: 'medkit', name: 'Med-Injector', kind: 'medkit', charges: 1, ap: 1, heal: 8, text: 'Heal 8.' },
     flechettemag: { id: 'flechettemag', name: 'Flechette Mag', kind: 'mag', charges: 2, ap: 0, ammo: 'flechette', text: 'Reload with blade rounds: beats kevlar at range.' },
     shockmag: { id: 'shockmag', name: 'Shock Mag', kind: 'mag', charges: 2, ap: 0, ammo: 'shock', text: 'Reload with shock rounds: beats chrome, and drops people on non-lethal jobs.' },
@@ -6468,6 +6522,113 @@ function renderEnd(outcome) {
 
 __m["ui/screens"] = { runHud, renderMap, renderTerminal, renderNotice, renderEvent, renderRest, renderShop, renderJackout, renderSectorClear, renderEnd };
 })();
+// ---- ui/gfx/busts ----
+(() => {
+let factory = null;
+/** Called once by `scenes/busts.ts`. */
+function registerBusts(f) { factory = f; }
+/** Whether a bust exists for this id (render() asks before emitting a canvas). */
+let known = () => false;
+function setBustIds(f) { known = f; }
+const hasBust = (id) => known(id);
+let live = [];
+let pointer = null;
+let listening = false;
+const onMove = (e) => { pointer = { x: e.clientX, y: e.clientY }; };
+const onLeave = () => { pointer = null; };
+/** Bind this render's portrait canvases. Busts whose character is still on screen keep their scene. */
+function collectBusts(ctx) {
+    const els = ctx && factory ? [...document.querySelectorAll('#app canvas[data-bust]')] : [];
+    const next = [];
+    for (const canvas of els) {
+        const id = canvas.dataset.bust;
+        const i = live.findIndex((l) => l.id === id);
+        if (i >= 0) {
+            // Same character after a re-render: carry the last frame over so the SVG never flashes.
+            const [l] = live.splice(i, 1);
+            const g = canvas.getContext('2d');
+            if (g && l.canvas.width) {
+                canvas.width = l.canvas.width;
+                canvas.height = l.canvas.height;
+                g.drawImage(l.canvas, 0, 0);
+                canvas.dataset.live = 'true';
+            }
+            next.push({ ...l, canvas, g });
+            continue;
+        }
+        const bust = factory(ctx, id);
+        if (bust)
+            next.push({ id, bust, canvas, g: canvas.getContext('2d') });
+    }
+    for (const l of live)
+        l.bust.dispose();
+    live = next;
+    if (live.length && !listening) {
+        addEventListener('pointermove', onMove, { passive: true });
+        document.addEventListener('pointerleave', onLeave);
+        listening = true;
+    }
+    if (!live.length && listening) {
+        removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerleave', onLeave);
+        listening = false;
+        pointer = null;
+    }
+}
+/** Free every bust (stage hidden, context lost or quality changed). */
+function dropBusts() {
+    for (const l of live)
+        l.bust.dispose();
+    live = [];
+    collectBusts(null);
+}
+const bustCount = () => live.length;
+/**
+ * Draw every bust into its canvas. Call before the main render, which must then clear the whole
+ * canvas (the stage resets the viewport and scissor afterwards). Returns whether any bust was drawn.
+ */
+function drawBusts(renderer, ctx, dt, now) {
+    if (!live.length)
+        return false;
+    const src = renderer.domElement;
+    const pr = renderer.getPixelRatio();
+    let drawn = false;
+    for (const l of live) {
+        const r = l.canvas.getBoundingClientRect();
+        if (!l.g || r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > innerHeight)
+            continue;
+        // Never bigger than the stage canvas itself.
+        const w = Math.min(r.width, ctx.width), h = Math.min(r.height, ctx.height);
+        // Render at the screen's resolution even when the stage's own pixel ratio is capped lower:
+        // a bigger viewport in the corner, copied down 1:1 into the portrait's backing pixels.
+        const k = Math.max(1, Math.min(2, (devicePixelRatio || 1) / pr, ctx.width / w, ctx.height / h));
+        const pw = Math.round(w * k * pr), ph = Math.round(h * k * pr);
+        if (l.canvas.width !== pw || l.canvas.height !== ph) {
+            l.canvas.width = pw;
+            l.canvas.height = ph;
+        }
+        const look = pointer ? { x: Math.max(-1, Math.min(1, (pointer.x - (r.left + r.width / 2)) / (r.width * 3))), y: Math.max(-1, Math.min(1, (pointer.y - (r.top + r.height * 0.4)) / (r.height * 3))) } : null;
+        l.bust.frame(dt, now, look);
+        const cam = l.bust.camera;
+        if (cam.aspect !== undefined && Math.abs(cam.aspect - w / h) > 1e-3) {
+            cam.aspect = w / h;
+            cam.updateProjectionMatrix?.();
+        }
+        renderer.setViewport(0, 0, w * k, h * k);
+        renderer.setScissor(0, 0, w * k, h * k);
+        renderer.setScissorTest(true);
+        renderer.render(l.bust.scene, l.bust.camera);
+        l.g.drawImage(src, 0, src.height - ph, pw, ph, 0, 0, pw, ph);
+        l.canvas.dataset.live = 'true';
+        drawn = true;
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, ctx.width, ctx.height);
+    return drawn;
+}
+
+__m["ui/gfx/busts"] = { registerBusts, setBustIds, hasBust, collectBusts, dropBusts, bustCount, drawBusts };
+})();
 // ---- ui/scenes ----
 (() => {
 // Safehouse background: the player's rented room, drawn in code in the same
@@ -7402,14 +7563,19 @@ __m["engine/profile"] = { PROFILE_VERSION, newProfile, migrate, isStreetItem, lo
 const { BELT_ITEMS, BELT_SLOTS, MOD_SLOTS, WEAPON_MODS, WEAPONS, ARMOR, BODY_SLOTS, DIVE, diveSector, BRANCHES, COMPONENT_SLOTS, COMPONENTS, CONTRACTS, CYBERWARE, FIXERS, MODIFIERS, NPCS, PROGRAMS, SECTORS, SKILLS } = __m["engine/content"];
 const { programDef } = __m["engine/programs"];
 const { portrait } = __m["ui/portraits"];
+const { hasBust } = __m["ui/gfx/busts"];
 const { apartmentScene } = __m["ui/scenes"];
 const { activeDeck, activeRig, beltSlots, workbench, diveOpen, diveStarts, rigStock, armorStock, armsStock, canLearn, componentStock, deckSlots, implantIn, kitSlots, contractBoard, fixerWorld, intelRate, dealerStock, deckStock, fenceRate, fixerUnlocked, levelInfo, repWith, ripperdocStock, totalRep, upgradeLevel, workshop } = __m["engine/profile"];
 const { esc, inWorld, moduleHtml, streetItemHtml } = __m["ui/view"];
-/** A character's portrait with their name and line, at the top of their screen. */
+/** Whether portraits can be living 3D busts this render (the stage is up; main.ts sets it). */
+let busts3d = false;
+function setPortraits3d(on) { busts3d = on; }
+/** A character's portrait with their name and line, at the top of their screen. With the stage up, vendors
+ * get a living bust drawn over the SVG (gfx/busts.ts); the SVG shows until its first frame. */
 function who(id, name, role, line) {
     return `
     <div class="who">
-      <div class="who-portrait">${portrait(id)}</div>
+      <div class="who-portrait">${portrait(id)}${busts3d && hasBust(id) ? `<canvas class="bust" data-bust="${id}" aria-hidden="true"></canvas>` : ''}</div>
       <div class="who-text"><div class="who-role">${esc(role)}</div><div class="who-name">${esc(name)}</div><p class="who-line">${esc(line)}</p></div>
     </div>`;
 }
@@ -7823,7 +7989,8 @@ function bodyFigure() {
     ${Object.keys(BODY_POINTS).map((k) => { const b = BODY_POINTS[k]; return `<path d="M${b.x} ${b.y} L${b.side === 'r' ? b.lx - 6 : b.lx + 6} ${b.ly + 10}" stroke="#ffe83b" stroke-width="1.2" stroke-dasharray="3 3"/><circle cx="${b.x}" cy="${b.y}" r="4" fill="#ffe83b"/>`; }).join('')}
   </svg>`;
 }
-function renderRipperdoc(p, slotArg) {
+/** The Clinic. With `in3d`, the body map is a window onto the clinic scene (the hologram) instead of the SVG figure. */
+function renderRipperdoc(p, slotArg, in3d = false) {
     const slot = (slotArg && slotArg in BODY_SLOTS ? slotArg : 'head');
     const chips = Object.keys(BODY_SLOTS).map((k) => {
         const b = BODY_POINTS[k];
@@ -7853,9 +8020,9 @@ function renderRipperdoc(p, slotArg) {
         .join('');
     return `
     ${header(p, 'CLINIC')}
-    <section class="sh-body">
+    <section class="sh-body ${in3d ? 'clinic-3d' : ''}">
       ${who('okafor', NPCS.okafor.name, NPCS.okafor.role, '“One implant per slot. Choose what your body is for, the net or the street.”')}
-      <div class="body-map">${bodyFigure()}${chips}</div>
+      <div class="body-map ${in3d ? 'body-3d' : ''}">${in3d ? '' : bodyFigure()}${chips}</div>
       <h3 class="sh-sub">${BODY_SLOTS[slot].name.toUpperCase()} · ${esc(BODY_SLOTS[slot].blurb)}</h3>
       <div class="wares">${items}</div>
       <p class="sh-hint">Installing swaps out whatever is in that slot; you keep everything you've bought. Tags show where an implant helps.</p>
@@ -8025,7 +8192,7 @@ function renderReport(p, outcome, report) {
     </section>`;
 }
 
-__m["ui/safehouse"] = { renderHub, renderJobs, renderDive, renderMarket, renderFixer, renderFence, renderArms, rigArt, renderGear, renderDealer, renderRipperdoc, deckArt, renderDeck, renderSkills, renderReport };
+__m["ui/safehouse"] = { setPortraits3d, renderHub, renderJobs, renderDive, renderMarket, renderFixer, renderFence, renderArms, rigArt, renderGear, renderDealer, renderRipperdoc, deckArt, renderDeck, renderSkills, renderReport };
 })();
 // ---- engine/tactics ----
 (() => {
@@ -9607,6 +9774,7 @@ __m["ui/gfx/tween"] = { Tweens };
 const { FrameWatch, lowerQuality, pickQuality, QUALITY } = __m["ui/gfx/quality"];
 const { loadThree, wants3d } = __m["ui/gfx/three"];
 const { Tweens } = __m["ui/gfx/tween"];
+const { bustCount, collectBusts, drawBusts, dropBusts } = __m["ui/gfx/busts"];
 const factories = new Map();
 /** Make a scene available under a key (called once per scene module). */
 function registerScene(key, factory) {
@@ -9675,6 +9843,7 @@ function showScene(key, state) {
     if (!on || !key) {
         want = null;
         dropAnchors();
+        dropBusts();
         unmount();
         if (canvas)
             canvas.hidden = true;
@@ -9703,7 +9872,7 @@ function stageInfo() {
     return {
         key: current?.key ?? null, tier: quality.tier, mounts,
         geometries: info?.memory.geometries ?? 0, textures: info?.memory.textures ?? 0,
-        programs: info?.programs?.length ?? 0, calls: info?.render.calls ?? 0, lost,
+        programs: info?.programs?.length ?? 0, calls: info?.render.calls ?? 0, lost, busts: bustCount(),
     };
 }
 /** Force a context loss and restore (debug: checks the rebuild path). */
@@ -9763,6 +9932,7 @@ function apply() {
     }
     resize();
     placeAnchors();
+    collectBusts(ctx);
     invalidate();
 }
 function mount(key, state) {
@@ -9794,6 +9964,7 @@ function unmount() {
 function remount() {
     if (!want)
         return;
+    dropBusts();
     unmount();
     apply();
 }
@@ -9827,6 +9998,8 @@ function frame(now) {
     const own = current.scene.frame?.(dt, now) ?? false;
     more = own === true || more;
     more = stepFloats(now) || more;
+    // Living portraits first: they borrow the canvas corner that the main render then covers.
+    const busts = drawBusts(renderer, ctx, dt, now) && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     const cut = current.scene.scissor?.();
     if (cut && T) {
         renderer.setScissorTest(false);
@@ -9858,7 +10031,7 @@ function frame(now) {
     else {
         watch.reset();
         // Idle motion: a slower timer-driven frame instead of every display refresh.
-        if (own === 'ambient')
+        if (own === 'ambient' || busts)
             ambientTimer = window.setTimeout(() => { ambientTimer = 0; invalidate(); }, 1000 / (current.scene.ambientFps ?? 30));
     }
 }
@@ -13978,6 +14151,606 @@ registerScene(TITLE_SCENE, titleScene);
 
 __m["ui/scenes/title3d"] = { TITLE_SCENE };
 })();
+// ---- ui/scenes/clinic3d ----
+(() => {
+const { disposeObject } = __m["ui/gfx/dispose"];
+const { registerScene } = __m["ui/gfx/stage"];
+const CLINIC_SCENE = 'clinic';
+const WORLD_COLOR = { net: '#29e0ff', street: '#ffb13b', both: '#ff2bd6' };
+const HOLO = '#29e0ff';
+const PICK = '#ffe83b';
+/** The figure's size and where it stands (feet on the projector). */
+const SCALE = 0.56;
+const BASE = [0, 0.86, -0.6];
+/** What the camera looks at for each slot (figure space, before scaling) and how far back it stands. */
+const FOCUS = {
+    head: { at: [0, 1.58, 0], dist: 1.0 },
+    eyes: { at: [0, 1.63, 0.08], dist: 0.62 },
+    arms: { at: [0, 1.12, 0], dist: 1.35 },
+    torso: { at: [0, 1.22, 0], dist: 1.05 },
+    legs: { at: [0, 0.5, 0], dist: 1.3 },
+};
+let liveSlot = null;
+const clinic3d = {
+    /** The slot the camera is at or heading to (checks). */
+    slot: () => liveSlot,
+};
+function clinicScene(ctx, first) {
+    const T = ctx.T;
+    const high = ctx.quality.tier === 'high';
+    const still = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const scene = new T.Scene();
+    scene.background = new T.Color('#0a1418');
+    scene.fog = new T.Fog('#0a1418', 5, 11);
+    const camera = new T.PerspectiveCamera(40, 1, 0.05, 40);
+    const root = new T.Group();
+    scene.add(root);
+    const textures = [];
+    const shared = [];
+    let slot = liveSlot = first.slot;
+    const cam = { pos: new T.Vector3(), look: new T.Vector3(), moving: false };
+    let rect = { left: 0, top: 0, w: 1, h: 1 };
+    // ---------- Helpers ----------
+    const mat = (color, extra = {}) => new T.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.1, ...extra });
+    const glow = (color, k = 1.2) => new T.MeshStandardMaterial({ color: '#000', emissive: color, emissiveIntensity: k });
+    const box = (w, h, d, m, at, parent = root) => {
+        const o = new T.Mesh(new T.BoxGeometry(w, h, d), m);
+        o.position.set(...at);
+        o.castShadow = o.receiveShadow = ctx.quality.shadows;
+        parent.add(o);
+        return o;
+    };
+    const cyl = (rt, rb, h, m, at, parent = root, seg = 12) => {
+        const o = new T.Mesh(new T.CylinderGeometry(rt, rb, h, seg), m);
+        o.position.set(...at);
+        parent.add(o);
+        return o;
+    };
+    // ---------- The clinic ----------
+    // Floor tiles: a small canvas texture repeated.
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 64;
+    const tg = tile.getContext('2d');
+    if (tg) {
+        tg.fillStyle = '#16262a';
+        tg.fillRect(0, 0, 64, 64);
+        tg.strokeStyle = '#0b1517';
+        tg.lineWidth = 3;
+        tg.strokeRect(0, 0, 64, 64);
+    }
+    const tileTex = new T.CanvasTexture(tile);
+    tileTex.wrapS = tileTex.wrapT = T.RepeatWrapping;
+    tileTex.repeat.set(12, 10);
+    textures.push(tileTex);
+    const floor = new T.Mesh(new T.PlaneGeometry(6, 5), mat('#ffffff', { map: tileTex, roughness: 0.35 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = ctx.quality.shadows;
+    root.add(floor);
+    const wall = mat('#1e3338'), trim = mat('#2c4a50');
+    box(6.2, 3, 0.1, wall, [0, 1.5, -2.55]);
+    box(0.1, 3, 5, wall, [-3.05, 1.5, 0]);
+    box(0.1, 3, 5, wall, [3.05, 1.5, 0]);
+    box(6.2, 0.9, 0.04, mat('#d8e6e4', { roughness: 0.4 }), [0, 0.45, -2.49]); // wipe-clean lower wall
+    box(6.2, 0.06, 0.08, trim, [0, 0.92, -2.47]);
+    // The green cross over the back wall.
+    const crossM = glow('#39ff88', 1.4);
+    box(0.42, 0.12, 0.03, crossM, [0, 2.35, -2.48]);
+    box(0.12, 0.42, 0.03, crossM, [0, 2.35, -2.48]);
+    // Monitors on the back wall: a heartbeat trace that scrolls.
+    const ekg = document.createElement('canvas');
+    ekg.width = 256;
+    ekg.height = 64;
+    const eg = ekg.getContext('2d');
+    if (eg) {
+        eg.fillStyle = '#031008';
+        eg.fillRect(0, 0, 256, 64);
+        eg.strokeStyle = '#39ff88';
+        eg.lineWidth = 2;
+        eg.beginPath();
+        eg.moveTo(0, 40);
+        for (let x = 0; x <= 256; x += 4) {
+            const p = x % 128;
+            eg.lineTo(x, p > 56 && p < 64 ? 8 : p >= 64 && p < 72 ? 56 : 40);
+        }
+        eg.stroke();
+    }
+    const ekgTex = new T.CanvasTexture(ekg);
+    ekgTex.wrapS = T.RepeatWrapping;
+    textures.push(ekgTex);
+    const monM = mat('#0b1214', { metalness: 0.4 });
+    box(0.9, 0.5, 0.06, monM, [-1.55, 1.75, -2.47]);
+    const ekgScreen = new T.Mesh(new T.PlaneGeometry(0.82, 0.42), new T.MeshBasicMaterial({ map: ekgTex }));
+    ekgScreen.position.set(-1.55, 1.75, -2.43);
+    root.add(ekgScreen);
+    box(0.6, 0.4, 0.06, monM, [1.6, 1.8, -2.47]);
+    const scan = new T.Mesh(new T.PlaneGeometry(0.54, 0.34), glow(HOLO, 0.7));
+    scan.position.set(1.6, 1.8, -2.43);
+    root.add(scan);
+    // Surgical chair (left), reclined, with the lamp over it.
+    const chairM = mat('#c8d4d6', { roughness: 0.3, metalness: 0.3 }), padM = mat('#0f3a3a', { roughness: 0.5 });
+    cyl(0.06, 0.12, 0.55, chairM, [-1.9, 0.28, -0.9]);
+    box(0.6, 0.1, 1.0, padM, [-1.9, 0.6, -0.8]).rotation.x = 0.05;
+    const back = box(0.6, 0.1, 0.8, padM, [-1.9, 0.86, -1.55]);
+    back.rotation.x = 0.75;
+    box(0.6, 0.08, 0.6, padM, [-1.9, 0.5, 0.0]).rotation.x = -0.35;
+    const lampArm = mat('#8fa3a6', { metalness: 0.6, roughness: 0.3 });
+    cyl(0.02, 0.02, 1.4, lampArm, [-1.9, 2.3, -1.0]);
+    const lampRing = new T.Mesh(new T.TorusGeometry(0.28, 0.05, 8, 24), lampArm);
+    lampRing.rotation.x = Math.PI / 2;
+    lampRing.position.set(-1.9, 1.6, -1.0);
+    root.add(lampRing);
+    const lampFace = new T.Mesh(new T.CircleGeometry(0.24, 20), glow('#f2fbff', 1.6));
+    lampFace.rotation.x = Math.PI / 2;
+    lampFace.position.set(-1.9, 1.57, -1.0);
+    root.add(lampFace);
+    // Instrument tray and a cabinet of glowing vials (right).
+    box(0.5, 0.03, 0.32, chairM, [-1.1, 0.9, -0.2]);
+    cyl(0.015, 0.015, 0.9, chairM, [-1.1, 0.45, -0.2]);
+    for (let i = 0; i < 4; i++)
+        box(0.03, 0.01, 0.18, lampArm, [-1.28 + i * 0.1, 0.92, -0.2]);
+    const cab = mat('#24383c', { metalness: 0.3 });
+    box(0.5, 1.9, 1.3, cab, [2.75, 0.95, -1.5]);
+    const vialColors = ['#39ff88', '#ff2bd6', '#29e0ff', '#ffe83b'];
+    for (let r = 0; r < 3; r++)
+        for (let i = 0; i < 6; i++) {
+            cyl(0.03, 0.03, 0.14, glow(vialColors[(r * 7 + i * 3) % 4], 0.9), [2.48, 0.85 + r * 0.42, -2.0 + i * 0.2], root, 6);
+        }
+    // The projector table: a pedestal, a glowing ring and a faint cone of light.
+    const tableM = mat('#162428', { metalness: 0.5, roughness: 0.6 });
+    cyl(0.38, 0.45, 0.8, tableM, [BASE[0], 0.4, BASE[2]], root, 20);
+    const ring = new T.Mesh(new T.TorusGeometry(0.34, 0.02, 6, 32), glow(HOLO, 1.8));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(BASE[0], 0.82, BASE[2]);
+    root.add(ring);
+    const coneM = new T.MeshBasicMaterial({ color: HOLO, transparent: true, opacity: 0.045, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+    const cone = new T.Mesh(new T.CylinderGeometry(0.3, 0.34, 1.05, 24, 1, true), coneM);
+    cone.position.set(BASE[0], 0.82 + 0.52, BASE[2]);
+    root.add(cone);
+    // ---------- The hologram ----------
+    const figure = new T.Group();
+    figure.position.set(...BASE);
+    figure.scale.setScalar(SCALE);
+    root.add(figure);
+    // Fills blend normally (additive layers wash out to white where parts overlap); edges add light.
+    const fill = (color, opacity) => { const m = new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }); shared.push(m); return m; };
+    const line = (color, opacity) => { const m = new T.LineBasicMaterial({ color, transparent: true, opacity, blending: T.AdditiveBlending, depthWrite: false }); shared.push(m); return m; };
+    const holoFill = fill(HOLO, 0.16), holoLine = line(HOLO, 0.95);
+    const pickFill = fill(PICK, 0.35), pickLine = new T.LineBasicMaterial({ color: PICK, transparent: true, opacity: 1 });
+    shared.push(pickLine);
+    const parts = [];
+    const part = (s, geo, at, rz = 0) => {
+        const mesh = new T.Mesh(geo, holoFill);
+        mesh.position.set(...at);
+        mesh.rotation.z = rz;
+        const edges = new T.LineSegments(new T.EdgesGeometry(geo, 20), holoLine);
+        mesh.add(edges);
+        figure.add(mesh);
+        parts.push({ slot: s, mesh, edges });
+    };
+    part('head', new T.IcosahedronGeometry(0.12, 1), [0, 1.6, 0]);
+    part('eyes', new T.BoxGeometry(0.035, 0.018, 0.02), [-0.042, 1.625, 0.105]);
+    part('eyes', new T.BoxGeometry(0.035, 0.018, 0.02), [0.042, 1.625, 0.105]);
+    part('torso', new T.CylinderGeometry(0.05, 0.06, 0.1, 8), [0, 1.45, 0]);
+    part('torso', new T.CylinderGeometry(0.2, 0.15, 0.52, 8), [0, 1.15, 0]);
+    part('torso', new T.CylinderGeometry(0.15, 0.17, 0.14, 8), [0, 0.84, 0]);
+    for (const side of [-1, 1]) {
+        part('arms', new T.CylinderGeometry(0.05, 0.045, 0.32, 8), [side * 0.25, 1.24, 0], side * 0.12);
+        part('arms', new T.CylinderGeometry(0.045, 0.035, 0.3, 8), [side * 0.29, 0.93, 0.02], side * 0.04);
+        part('arms', new T.BoxGeometry(0.06, 0.09, 0.03), [side * 0.3, 0.74, 0.03]);
+        part('legs', new T.CylinderGeometry(0.075, 0.06, 0.42, 8), [side * 0.09, 0.56, 0]);
+        part('legs', new T.CylinderGeometry(0.055, 0.04, 0.4, 8), [side * 0.09, 0.17, 0]);
+    }
+    // A scan line that rises and falls along the figure.
+    const scanRing = new T.Mesh(new T.TorusGeometry(0.26, 0.006, 4, 32), fill(HOLO, 0.8));
+    scanRing.rotation.x = Math.PI / 2;
+    figure.add(scanRing);
+    // Implants: chrome pieces per slot, shown when something is installed there.
+    const chrome = mat('#c9d2e8', { metalness: 0.9, roughness: 0.25 });
+    shared.push(chrome);
+    const strips = {
+        head: glow('#fff'), eyes: glow('#fff', 2), arms: glow('#fff'), torso: glow('#fff'), legs: glow('#fff'),
+    };
+    shared.push(...Object.values(strips));
+    const implant = { head: new T.Group(), eyes: new T.Group(), arms: new T.Group(), torso: new T.Group(), legs: new T.Group() };
+    for (const g of Object.values(implant))
+        figure.add(g);
+    const crown = new T.Mesh(new T.TorusGeometry(0.115, 0.016, 6, 24), chrome);
+    crown.rotation.x = Math.PI / 2;
+    crown.position.set(0, 1.66, 0);
+    implant.head.add(crown);
+    const crownLight = new T.Mesh(new T.BoxGeometry(0.05, 0.02, 0.02), strips.head);
+    crownLight.position.set(0, 1.66, 0.12);
+    implant.head.add(crownLight);
+    box(0.17, 0.035, 0.04, strips.eyes, [0, 1.625, 0.1], implant.eyes);
+    box(0.03, 0.05, 0.12, chrome, [0.12, 1.62, 0.04], implant.eyes);
+    for (const side of [-1, 1]) {
+        const sleeve = cyl(0.052, 0.042, 0.22, chrome, [side * 0.29, 0.94, 0.02], implant.arms, 8);
+        sleeve.rotation.z = side * 0.04;
+        box(0.02, 0.18, 0.02, strips.arms, [side * 0.29, 0.94, 0.07], implant.arms);
+        box(0.07, 0.3, 0.03, chrome, [side * 0.09, 0.17, 0.05], implant.legs);
+        box(0.02, 0.22, 0.01, strips.legs, [side * 0.09, 0.17, 0.068], implant.legs);
+    }
+    box(0.26, 0.24, 0.05, chrome, [0, 1.2, 0.17], implant.torso);
+    box(0.04, 0.5, 0.04, chrome, [0, 1.12, -0.16], implant.torso);
+    box(0.16, 0.025, 0.01, strips.torso, [0, 1.22, 0.197], implant.torso);
+    // ---------- Lights ----------
+    root.add(new T.AmbientLight('#5a8a90', 0.6 * Math.PI));
+    const overhead = new T.PointLight('#e8fbff', 5 * Math.PI, 8, 2);
+    overhead.position.set(-1.9, 1.5, -1.0);
+    overhead.castShadow = ctx.quality.shadows;
+    root.add(overhead);
+    const holoLight = new T.PointLight(HOLO, 1.2 * Math.PI, 2.5, 2);
+    holoLight.position.set(BASE[0], 1.4, BASE[2] + 0.2);
+    root.add(holoLight);
+    const fillLight = new T.PointLight('#7ab8ff', 3 * Math.PI, 9, 2);
+    fillLight.position.set(0.5, 2.6, 2);
+    root.add(fillLight);
+    const crossLight = ctx.quality.maxLights > 4 ? new T.PointLight('#39ff88', 1.5 * Math.PI, 3, 2) : null;
+    if (crossLight) {
+        crossLight.position.set(0, 2.3, -2.1);
+        root.add(crossLight);
+    }
+    // ---------- State ----------
+    function apply(next, snap) {
+        for (const s of Object.keys(implant)) {
+            const w = next.implants[s];
+            implant[s].visible = !!w;
+            if (w)
+                strips[s].emissive.set(WORLD_COLOR[w]);
+        }
+        for (const p of parts) {
+            const on = p.slot === next.slot;
+            p.mesh.material = on ? pickFill : holoFill;
+            p.edges.material = on ? pickLine : holoLine;
+        }
+        if (next.slot !== slot || snap)
+            goTo(next.slot, snap);
+        ctx.invalidate();
+    }
+    /** Camera pose for a slot: in front of the figure, a little above, looking at the part. */
+    function pose(s) {
+        const f = FOCUS[s];
+        const look = new T.Vector3(...f.at).multiplyScalar(SCALE).add(new T.Vector3(...BASE));
+        const pos = look.clone().add(new T.Vector3(0.18, 0.2, 1).normalize().multiplyScalar(f.dist));
+        return { pos, look };
+    }
+    function goTo(s, snap) {
+        slot = liveSlot = s;
+        const { pos, look } = pose(s);
+        if (snap || still) {
+            cam.pos.copy(pos);
+            cam.look.copy(look);
+            placeCamera();
+            return;
+        }
+        const p0 = cam.pos.clone(), l0 = cam.look.clone();
+        cam.moving = true;
+        void ctx.tween(600, (k) => {
+            const e = k * k * (3 - 2 * k);
+            cam.pos.lerpVectors(p0, pos, e);
+            cam.look.lerpVectors(l0, look, e);
+            placeCamera();
+        }).then(() => { cam.moving = false; });
+    }
+    /** Frame the view inside the HTML window (.body-map); without one, the whole canvas. */
+    function frameView() {
+        const cr = ctx.canvas.getBoundingClientRect();
+        const r = document.querySelector('#app .body-map')?.getBoundingClientRect();
+        rect = r && r.width > 40 && r.height > 40 ? { left: r.left - cr.left, top: r.top - cr.top, w: r.width, h: r.height } : { left: 0, top: 0, w: ctx.width, h: ctx.height };
+        camera.aspect = rect.w / rect.h;
+        camera.setViewOffset(rect.w, rect.h, -rect.left, -rect.top, ctx.width, ctx.height);
+        camera.updateProjectionMatrix();
+    }
+    function placeCamera() {
+        camera.position.copy(cam.pos);
+        camera.lookAt(cam.look);
+    }
+    // The window scrolls with the panel: follow it.
+    const onScroll = () => { frameView(); ctx.invalidate(); };
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    frameView();
+    apply(first, true);
+    return {
+        scene,
+        camera,
+        ambientFps: high ? 30 : 15,
+        update(next) { frameView(); apply(next, false); },
+        frame(dt, now) {
+            if (still)
+                return cam.moving;
+            const t = now / 1000;
+            figure.rotation.y = Math.sin(t * 0.35) * 0.45;
+            scanRing.position.y = 0.9 + Math.sin(t * 0.9) * 0.85;
+            const pulse = 0.75 + Math.sin(t * 4) * 0.25;
+            pickLine.opacity = pulse;
+            pickFill.opacity = 0.25 + pulse * 0.15;
+            ekgTex.offset.x = (t * 0.25) % 1;
+            ring.material.emissiveIntensity = 1.5 + Math.sin(t * 2.2) * 0.3;
+            return cam.moving ? true : 'ambient';
+        },
+        resize() { frameView(); goTo(slot, true); },
+        dispose() {
+            liveSlot = null;
+            document.removeEventListener('scroll', onScroll, { capture: true });
+            for (const t of textures)
+                t.dispose();
+            disposeObject(root);
+            for (const m of shared)
+                m.dispose();
+            scene.background = null;
+            scene.fog = null;
+        },
+    };
+}
+registerScene(CLINIC_SCENE, clinicScene);
+
+__m["ui/scenes/clinic3d"] = { CLINIC_SCENE, clinic3d };
+})();
+// ---- ui/scenes/busts ----
+(() => {
+const { registerBusts, setBustIds } = __m["ui/gfx/busts"];
+/** Imported by main.ts so the bundler keeps this module (it registers on load). */
+const BUSTS = 'busts';
+const INK = '#1b0b3a';
+const CHROME = '#c9ccd6';
+const LOOKS = {
+    // Ripperdoc: patterned head wrap, flip-up loupe, mask pulled down, a chrome hand with a scalpel.
+    okafor: { bg: '#7b5cff', dots: '#6545e6', skin: '#5a3825', shirt: '#1fa89a', hair: 'wrap', hairColor: '#ffe83b', accent: '#ff2bd6', extras: ['loupe', 'mask', 'chromeHand', 'cheekPlate'], habit: 'scalpel' },
+    // Arms dealer: grey buzzcut, a red cyber eye in a plate, a scar, an olive field jacket.
+    ivo: { bg: '#8a9a3b', dots: '#62702a', skin: '#b58463', shirt: '#4a5228', hair: 'buzz', hairColor: '#8f939c', accent: '#ff3b3b', extras: ['cyberEye', 'scar', 'collar'], habit: 'eyePulse' },
+    // Program dealer: undercut with a yellow streak, visor pushed up, hoodie, headphones round the neck.
+    kit: { bg: '#22c4e0', dots: '#1290aa', skin: '#8d5a3b', shirt: '#ff2bd6', hair: 'undercut', hairColor: INK, accent: '#ffe83b', extras: ['visor', 'headphones', 'earTech'], habit: 'nod' },
+    // The fence: a lilac bun with chopsticks, round glasses, a chrome jaw, a shawl.
+    mags: { bg: '#f0d232', dots: '#c98f14', skin: '#e0b48e', shirt: '#7b5cff', hair: 'bun', hairColor: '#cfc6dc', accent: '#ff2bd6', extras: ['glasses', 'jaw', 'shawl'], habit: 'tilt' },
+};
+setBustIds((id) => id in LOOKS);
+function makeBust(ctx, id) {
+    const look = LOOKS[id];
+    if (!look)
+        return null;
+    const T = ctx.T;
+    const still = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const scene = new T.Scene();
+    const camera = new T.PerspectiveCamera(30, 200 / 240, 0.1, 20);
+    camera.position.set(0, 0.1, 4.3);
+    camera.lookAt(0, -0.12, 0);
+    const textures = [];
+    const shared = [];
+    // ---------- Materials ----------
+    // Three-step toon ramp, read from the red channel.
+    const ramp = new T.DataTexture(new Uint8Array([90, 175, 255]), 3, 1, T.RedFormat);
+    ramp.minFilter = ramp.magFilter = T.NearestFilter;
+    ramp.needsUpdate = true;
+    textures.push(ramp);
+    const toon = (color) => { const m = new T.MeshToonMaterial({ color, gradientMap: ramp }); m.toneMapped = false; return m; };
+    const flat = (color, opacity = 1) => { const m = new T.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 }); m.toneMapped = false; return m; };
+    const ink = new T.MeshBasicMaterial({ color: INK, side: T.BackSide });
+    shared.push(ink);
+    /** A part with an ink outline (a slightly bigger back-faced copy). */
+    const part = (parent, geo, m, at, o = {}) => {
+        const mesh = new T.Mesh(geo, m);
+        mesh.position.set(...at);
+        if (o.scale)
+            mesh.scale.set(...o.scale);
+        if (o.rot)
+            mesh.rotation.set(...o.rot);
+        if (o.line !== 0) {
+            const edge = new T.Mesh(geo, ink);
+            edge.scale.setScalar(1 + (o.line ?? 0.06));
+            mesh.add(edge);
+        }
+        parent.add(mesh);
+        return mesh;
+    };
+    const grp = (parent, at = [0, 0, 0]) => { const g = new T.Group(); g.position.set(...at); parent.add(g); return g; };
+    // ---------- Backdrop: the portrait colour with halftone dots and a vignette ----------
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    if (g) {
+        g.fillStyle = look.bg;
+        g.fillRect(0, 0, 128, 128);
+        g.fillStyle = look.dots;
+        for (let y = -16; y < 144; y += 8)
+            for (let x = -16; x < 144; x += 8) {
+                g.beginPath();
+                g.arc(x + (y / 8) % 2 * 4, y, 1.8, 0, Math.PI * 2);
+                g.fill();
+            }
+        const v = g.createRadialGradient(64, 54, 30, 64, 64, 92);
+        v.addColorStop(0, 'rgba(11,4,24,0)');
+        v.addColorStop(1, 'rgba(11,4,24,0.7)');
+        g.fillStyle = v;
+        g.fillRect(0, 0, 128, 128);
+    }
+    const bgTex = new T.CanvasTexture(c);
+    bgTex.colorSpace = T.SRGBColorSpace;
+    textures.push(bgTex);
+    const back = new T.Mesh(new T.PlaneGeometry(4.2, 5), new T.MeshBasicMaterial({ map: bgTex, toneMapped: false }));
+    back.position.set(0, -0.2, -1.6);
+    scene.add(back);
+    // ---------- Body ----------
+    const skin = toon(look.skin), shirt = toon(look.shirt), hairM = toon(look.hairColor), chrome = toon(CHROME), dark = toon('#2b2b33');
+    const accent = flat(look.accent);
+    shared.push(skin, shirt, hairM, chrome, dark, accent);
+    const body = grp(scene);
+    part(body, new T.SphereGeometry(1, 20, 14), shirt, [0, -1.25, -0.05], { scale: [1.05, 0.62, 0.55], line: 0.03 });
+    part(body, new T.CylinderGeometry(0.17, 0.2, 0.5, 12), skin, [0, -0.62, 0], { line: 0.08 });
+    // ---------- Head (pivots at the neck) ----------
+    const head = grp(body, [0, -0.45, 0]);
+    part(head, new T.IcosahedronGeometry(0.5, 2), skin, [0, 0.42, 0], { scale: [0.9, 1.06, 0.95], line: 0.04 });
+    for (const s of [-1, 1])
+        part(head, new T.SphereGeometry(0.1, 10, 8), skin, [s * 0.45, 0.4, -0.02], { scale: [0.5, 1, 0.8], line: 0.12 });
+    part(head, new T.ConeGeometry(0.07, 0.18, 4), skin, [0, 0.33, 0.48], { rot: [Math.PI / 2 + 0.3, 0, 0], line: 0.1 });
+    part(head, new T.BoxGeometry(0.2, 0.03, 0.03), flat(INK), [0, 0.15, 0.44], { line: 0 });
+    // Eyes (each scales to blink) and brows.
+    const eyes = [];
+    const pupils = [];
+    for (const s of [-1, 1]) {
+        if (s === 1 && look.extras.includes('cyberEye'))
+            continue;
+        const e = grp(head, [s * 0.17, 0.44, 0.42]);
+        part(e, new T.SphereGeometry(0.075, 12, 8), flat('#fff4fd'), [0, 0, 0], { scale: [1, 0.75, 0.4], line: 0.2 });
+        pupils.push(part(e, new T.SphereGeometry(0.035, 8, 6), flat(INK), [0, 0, 0.025], { line: 0 }));
+        eyes.push(e);
+        part(head, new T.BoxGeometry(0.16, 0.035, 0.04), flat(INK), [s * 0.17, 0.56, 0.43], { rot: [0, 0, s * -0.12], line: 0 });
+    }
+    // ---------- Hair ----------
+    const cap = (r, theta) => new T.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, theta);
+    if (look.hair === 'wrap') {
+        part(head, cap(0.53, Math.PI * 0.48), hairM, [0, 0.47, -0.02], { scale: [0.92, 1.1, 0.98], line: 0.04 });
+        part(head, new T.SphereGeometry(0.14, 10, 8), hairM, [0.22, 0.98, -0.12], { line: 0.08 });
+        for (let i = 0; i < 5; i++) {
+            const a = -0.9 + i * 0.45;
+            part(head, new T.BoxGeometry(0.1, 0.025, 0.02), accent, [Math.sin(a) * 0.38, 0.86 + (i % 2) * 0.06, Math.cos(a) * 0.32], { rot: [0, a, 0.4], line: 0 });
+        }
+    }
+    else if (look.hair === 'buzz') {
+        part(head, cap(0.51, Math.PI * 0.4), hairM, [0, 0.43, -0.01], { scale: [0.91, 1.07, 0.96], line: 0.03 });
+    }
+    else if (look.hair === 'undercut') {
+        part(head, cap(0.53, Math.PI * 0.36), hairM, [0.02, 0.47, -0.02], { scale: [0.93, 1.16, 1.0], rot: [0, 0, -0.12], line: 0.04 });
+        part(head, new T.BoxGeometry(0.09, 0.05, 0.4), flat(look.accent), [0.13, 0.98, 0.0], { rot: [0, 0, -0.3], line: 0.08 });
+    }
+    else {
+        part(head, cap(0.53, Math.PI * 0.45), hairM, [0, 0.46, -0.02], { scale: [0.93, 1.08, 0.98], line: 0.04 });
+        part(head, new T.SphereGeometry(0.22, 12, 10), hairM, [0, 0.98, -0.15], { line: 0.05 });
+        const sticks = ['#ff2bd6', '#29e0ff'];
+        sticks.forEach((col, i) => part(head, new T.CylinderGeometry(0.018, 0.018, 0.55, 6), flat(col), [0.12 + i * 0.1, 1.1, -0.15], { rot: [0, 0, -0.7 - i * 0.25], line: 0.3 }));
+    }
+    // ---------- Extras ----------
+    let hand = null;
+    let cyberGlow = null;
+    for (const x of look.extras) {
+        if (x === 'loupe') {
+            part(head, new T.TorusGeometry(0.47, 0.035, 6, 24), dark, [0, 0.66, 0], { rot: [Math.PI / 2 - 0.15, 0, 0], scale: [0.95, 1, 1], line: 0.1 });
+            part(head, new T.TorusGeometry(0.1, 0.025, 6, 16), chrome, [-0.2, 0.8, 0.42], { rot: [-0.9, 0, 0], line: 0.2 });
+            part(head, new T.CircleGeometry(0.09, 16), flat('#29e0ff', 0.6), [-0.2, 0.8, 0.43], { rot: [-0.9, 0, 0], line: 0 });
+        }
+        else if (x === 'mask') {
+            part(head, new T.CylinderGeometry(0.4, 0.36, 0.2, 16, 1, true, -Math.PI * 0.55, Math.PI * 1.1), toon('#dff7f2'), [0, 0.02, 0.02], { line: 0.05 });
+        }
+        else if (x === 'chromeHand') {
+            hand = grp(scene, [0.74, -1.0, 0.6]);
+            hand.rotation.z = 0.25;
+            part(hand, new T.BoxGeometry(0.24, 0.26, 0.1), chrome, [0, 0, 0], { line: 0.08 });
+            for (let i = 0; i < 3; i++)
+                part(hand, new T.BoxGeometry(0.06, 0.22, 0.07), chrome, [-0.08 + i * 0.08, 0.22, 0], { line: 0.12 });
+            part(hand, new T.BoxGeometry(0.025, 0.36, 0.01), flat('#e8f6ff'), [0, 0.46, 0.04], { line: 0.15 });
+            for (let i = 0; i < 3; i++)
+                part(hand, new T.BoxGeometry(0.04, 0.012, 0.01), flat('#29e0ff'), [-0.08 + i * 0.08, 0.16, 0.042], { line: 0 });
+        }
+        else if (x === 'cheekPlate') {
+            part(head, new T.BoxGeometry(0.16, 0.13, 0.04), chrome, [0.27, 0.27, 0.38], { rot: [0, 0.5, 0], line: 0.1 });
+            part(head, new T.SphereGeometry(0.018, 6, 4), flat('#39ff88'), [0.3, 0.24, 0.41], { line: 0 });
+        }
+        else if (x === 'cyberEye') {
+            part(head, new T.BoxGeometry(0.26, 0.22, 0.06), toon('#6b6f7d'), [0.18, 0.43, 0.4], { rot: [0, 0.3, 0], line: 0.08 });
+            cyberGlow = flat(look.accent);
+            shared.push(cyberGlow);
+            part(head, new T.SphereGeometry(0.06, 12, 8), cyberGlow, [0.18, 0.44, 0.44], { line: 0.3 });
+        }
+        else if (x === 'scar') {
+            part(head, new T.BoxGeometry(0.03, 0.34, 0.02), flat('#e8b0a0'), [-0.12, 0.38, 0.45], { rot: [0, 0, 0.55], line: 0 });
+        }
+        else if (x === 'collar') {
+            for (const s of [-1, 1])
+                part(body, new T.BoxGeometry(0.3, 0.22, 0.08), toon('#3a4120'), [s * 0.22, -0.8, 0.28], { rot: [0.3, 0, s * 0.5], line: 0.08 });
+            part(body, new T.BoxGeometry(0.08, 0.11, 0.02), chrome, [0.04, -0.95, 0.42], { line: 0.15 });
+        }
+        else if (x === 'visor') {
+            part(head, new T.BoxGeometry(0.72, 0.11, 0.1), flat('#ff2bd6', 0.85), [0, 0.76, 0.36], { rot: [-0.55, 0, 0], line: 0.1 });
+            part(head, new T.BoxGeometry(0.22, 0.02, 0.01), flat('#ffffff'), [-0.14, 0.78, 0.42], { rot: [-0.55, 0, 0], line: 0 });
+        }
+        else if (x === 'headphones') {
+            part(body, new T.TorusGeometry(0.3, 0.04, 6, 20), toon(INK), [0, -0.64, 0.1], { rot: [Math.PI / 2 - 0.45, 0, 0], line: 0 });
+            for (const s of [-1, 1])
+                part(body, new T.CylinderGeometry(0.12, 0.12, 0.1, 14), toon(look.accent), [s * 0.29, -0.7, 0.24], { rot: [0, 0, Math.PI / 2], line: 0.1 });
+        }
+        else if (x === 'earTech') {
+            part(head, new T.BoxGeometry(0.06, 0.2, 0.14), chrome, [-0.48, 0.38, 0], { line: 0.12 });
+            part(head, new T.SphereGeometry(0.02, 6, 4), flat('#ff3b5c'), [-0.5, 0.52, 0], { line: 0 });
+        }
+        else if (x === 'glasses') {
+            for (const s of [-1, 1]) {
+                part(head, new T.TorusGeometry(0.11, 0.02, 6, 18), flat(INK), [s * 0.17, 0.44, 0.47], { line: 0 });
+                part(head, new T.CircleGeometry(0.1, 16), flat('#ffffff', 0.18), [s * 0.17, 0.44, 0.475], { line: 0 });
+            }
+            part(head, new T.BoxGeometry(0.1, 0.02, 0.02), flat(INK), [0, 0.45, 0.48], { line: 0 });
+        }
+        else if (x === 'jaw') {
+            part(head, new T.BoxGeometry(0.26, 0.1, 0.12), chrome, [0, 0.03, 0.36], { line: 0.1 });
+            part(head, new T.SphereGeometry(0.02, 6, 4), flat('#ff3b5c'), [0, 0.03, 0.43], { line: 0 });
+        }
+        else if (x === 'shawl') {
+            part(body, new T.TorusGeometry(0.62, 0.16, 8, 24), toon(look.accent), [0, -0.98, 0], { rot: [Math.PI / 2 - 0.2, 0, 0], scale: [1, 0.8, 1], line: 0.04 });
+        }
+    }
+    // ---------- Lights ----------
+    scene.add(new T.AmbientLight('#ffffff', 0.32 * Math.PI));
+    const key = new T.DirectionalLight('#ffffff', 0.9 * Math.PI);
+    key.position.set(-2, 2.5, 3);
+    scene.add(key);
+    const rim = new T.DirectionalLight(look.bg, 0.8 * Math.PI);
+    rim.position.set(2.5, 1, -2);
+    scene.add(rim);
+    // ---------- Life ----------
+    // Each character gets their own phase so two on screen never move in step.
+    const phase = [...id].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 17;
+    let yaw = 0, pitch = 0, blinkAt = 1.5 + (phase % 5) * 0.4, glanceAt = 4 + phase % 3, glance = 0;
+    const frame = (dt, now, lookAt) => {
+        const t = still ? 0 : now / 1000 + phase;
+        // Breathing.
+        body.position.y = Math.sin(t * 1.6) * 0.012;
+        body.scale.x = 1 + Math.sin(t * 1.6) * 0.005;
+        // Where to look: the pointer, else drift and an occasional glance aside.
+        if (!still && t > glanceAt) {
+            glance = glance ? 0 : (phase % 2 ? 1 : -1) * 0.3;
+            glanceAt = t + (glance ? 1.4 : 4 + (t * 7) % 3);
+        }
+        const wantYaw = still ? 0 : lookAt ? lookAt.x * 0.55 : Math.sin(t * 0.37) * 0.12 + glance;
+        const wantPitch = still ? 0 : lookAt ? lookAt.y * 0.3 : Math.sin(t * 0.5) * 0.04;
+        const k = Math.min(1, dt * 5);
+        yaw += (wantYaw - yaw) * k;
+        pitch += (wantPitch - pitch) * k;
+        head.rotation.set(pitch, yaw, look.habit === 'tilt' && !still ? Math.sin(t * 0.6) * 0.07 : 0);
+        head.position.y = -0.45 + (look.habit === 'nod' && !still ? Math.abs(Math.sin(t * 4.2)) * 0.018 : 0);
+        for (const p of pupils)
+            p.position.x = yaw * 0.04;
+        // Blink.
+        if (!still && t > blinkAt + 0.13)
+            blinkAt = t + 2.5 + ((t * 13) % 2.5);
+        const shut = !still && t > blinkAt && t < blinkAt + 0.13;
+        for (const e of eyes)
+            e.scale.y = shut ? 0.12 : 1;
+        // Habits.
+        if (hand)
+            hand.rotation.z = 0.25 + Math.sin(t * 1.3) * 0.14;
+        if (cyberGlow)
+            cyberGlow.color.set(look.accent).multiplyScalar(0.7 + Math.abs(Math.sin(t * 1.8)) * 0.3);
+    };
+    return {
+        scene,
+        camera,
+        frame,
+        dispose() {
+            for (const tx of textures)
+                tx.dispose();
+            scene.traverse((o) => {
+                const m = o;
+                m.geometry?.dispose();
+                m.material?.dispose();
+            });
+            for (const s of shared)
+                s.dispose();
+            scene.clear();
+        },
+    };
+}
+registerBusts(makeBust);
+
+__m["ui/scenes/busts"] = { BUSTS, LOOKS };
+})();
 // ---- ui/transition ----
 (() => {
 const GLYPHS = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789:.=*+<>';
@@ -14068,7 +14841,7 @@ __m["ui/transition"] = { playTransition };
 // UI layer: shows engine state and turns taps into engine actions.
 // Plain TypeScript + DOM for the prototype; the same engine will plug into Svelte later.
 const { canPlay, effectiveness, endTurn, living, needsExploit, needsTarget, pendingEnemyAction, playProgram, programOf, resolveEnemyAction, TUNING } = __m["engine/combat"];
-const { DIVE, ENEMIES, FIXERS, MODS, PROGRAMS, SECTORS } = __m["engine/content"];
+const { BODY_SLOTS, CYBERWARE, DIVE, ENEMIES, FIXERS, MODS, PROGRAMS, SECTORS } = __m["engine/content"];
 const { programDef } = __m["engine/programs"];
 const { MIDDLE_ROWS } = __m["engine/map"];
 const { buy, chooseEvent, closeLoadout, currentNode, dismissNotice, equip, finishFight, goDeeper, hackTerminal, jackOut, leaveShop, moveTo, newRun, diveLevel, openLoadout, reachable, rest, skipTerminal, startFight, stay, takeLoot, unequip } = __m["engine/run"];
@@ -14080,8 +14853,8 @@ const { buzz, installAudioUnlock, onAudioReady, setSound, sfx, unlockAudio } = _
 const { renderSong, setMusicEnabled, update: updateMusic } = __m["ui/music"];
 const { runBlock, runExploit } = __m["ui/timing"];
 const { renderEnd, renderEvent, renderJackout, renderMap, renderNotice, renderRest, renderSectorClear, renderShop, renderTerminal, runHud } = __m["ui/screens"];
-const { renderArms, renderDive, renderDealer, renderDeck, renderFence, renderFixer, renderGear, renderHub, renderJobs, renderMarket, renderReport, renderRipperdoc, renderSkills } = __m["ui/safehouse"];
-const { applyOutcome, diveSetup, exportSave, importSave, levelInfo, buyGear, buyRig, useRig, fitMod, removeMod, kitAdd, kitRemove, sellIntel, buyCyberware, buyArmor, buyComponent, toggleComponent, wearArmor, buyDeck, buyProgram, deckAdd, deckRemove, learnSkill, migrate, runSetup, sellData, toggleCyberware, upgradeProgram, useDeck } = __m["engine/profile"];
+const { renderArms, renderDive, renderDealer, renderDeck, renderFence, renderFixer, renderGear, renderHub, renderJobs, renderMarket, renderReport, renderRipperdoc, renderSkills, setPortraits3d } = __m["ui/safehouse"];
+const { applyOutcome, diveSetup, exportSave, implantIn, importSave, levelInfo, buyGear, buyRig, useRig, fitMod, removeMod, kitAdd, kitRemove, sellIntel, buyCyberware, buyArmor, buyComponent, toggleComponent, wearArmor, buyDeck, buyProgram, deckAdd, deckRemove, learnSkill, migrate, runSetup, sellData, toggleCyberware, upgradeProgram, useDeck } = __m["engine/profile"];
 const { inJobFight, renderTactics, startJobFight, startTactics, tacticsClick, tacticsHover, tacticsSceneKey } = __m["ui/tactics"];
 const { roomFor } = __m["engine/tactics"];
 const { hasWebGL } = __m["ui/gfx/three"];
@@ -14092,6 +14865,8 @@ const { NET_SCENE, net3d } = __m["ui/scenes/net3d"];
 const { MAP_SCENE, map3d } = __m["ui/scenes/map3d"];
 const { SAFEHOUSE_SCENE, safehouse3d } = __m["ui/scenes/safehouse3d"];
 const { TITLE_SCENE } = __m["ui/scenes/title3d"];
+const { CLINIC_SCENE, clinic3d } = __m["ui/scenes/clinic3d"];
+const { BUSTS } = __m["ui/scenes/busts"];
 const { playTransition } = __m["ui/transition"];
 const { activeDeck, activeRig, fixerUnlocked } = __m["engine/profile"];
 const { tacticsTileToScreen } = __m["ui/scenes/tactics3d"];
@@ -14350,7 +15125,7 @@ function renderTitle() {
     <div class="title-screen">
       <div class="title-art">
         <h1 class="logo" data-text="NETRUNNER">NETRUNNER</h1>${STAGE_DEBUG ? '<span class="stage-tag" data-anchor="debug:cube">STAGE</span>' : ''}
-        <div class="tagline">prototype · v0.30</div>
+        <div class="tagline">prototype · v0.33</div>
       </div>
       <p class="pitch">Jack in. Crack the ICE. Get out before they trace you.</p>
       ${profile.runs ? `<p class="stash-line">¤ ${profile.credits} · ▤ ${profile.data} · ${profile.contractsDone} contracts done</p>` : ''}
@@ -14539,7 +15314,7 @@ function renderSafehouse() {
     if (safeView === 'dealer')
         return renderDealer(profile);
     if (safeView === 'ripperdoc' || safeView.startsWith('ripperdoc:'))
-        return renderRipperdoc(profile, safeView.split(':')[1]);
+        return renderRipperdoc(profile, safeView.split(':')[1], sceneActive(CLINIC_SCENE));
     if (safeView === 'skills:street')
         return renderSkills(profile, 'street');
     if (safeView === 'deck')
@@ -14557,6 +15332,7 @@ function render() {
     const world = screen === 'tactics' ? 'street' : screen === 'run' ? (combat?.world ?? run.world ?? 'net') : 'net';
     setWorld(world);
     document.body.classList.toggle('street', world === 'street');
+    setPortraits3d(sceneActive(SAFEHOUSE_SCENE) && !!BUSTS);
     const html = screen === 'title' ? renderTitle() : screen === 'tactics' ? renderTactics() : screen === 'safehouse' ? renderSafehouse() : renderRun();
     const cls = screen === 'run' && run.phase === 'combat' && inJobFight() ? 'screen-tactics' : `screen-${screen === 'run' ? run.phase : screen}`;
     const changed = app.className.split(' ')[0] !== cls;
@@ -14574,7 +15350,7 @@ function render() {
     app.innerHTML = html + (showHelp ? renderHelp() : '') + (savePanel && screen === 'title' ? renderSavePanel() : '');
     mountArt();
     const key = sceneFor();
-    const on = showScene(key, key === NET_SCENE ? netState() : key === MAP_SCENE ? mapState() : key === SAFEHOUSE_SCENE ? safehouseState() : key === TITLE_SCENE ? { dim: screen !== 'title' } : { screen: cls.replace('screen-', '') });
+    const on = showScene(key, key === NET_SCENE ? netState() : key === MAP_SCENE ? mapState() : key === SAFEHOUSE_SCENE ? safehouseState() : key === CLINIC_SCENE ? clinicState() : key === TITLE_SCENE ? { dim: screen !== 'title' } : { screen: cls.replace('screen-', '') });
     rain.setActive(!on);
     transitionTo(on ? key : null);
 }
@@ -14608,8 +15384,9 @@ function sceneFor() {
         return NET_SCENE;
     if (screen === 'run' && run.phase !== 'combat' && run.phase !== 'over')
         return MAP_SCENE;
+    // The Clinic is Okafor's own room downstairs; every other safehouse view is Room 14B.
     if (screen === 'safehouse')
-        return SAFEHOUSE_SCENE;
+        return safeView.startsWith('ripperdoc') ? CLINIC_SCENE : SAFEHOUSE_SCENE;
     if (STAGE_DEBUG === 'debug-all' || (STAGE_DEBUG === 'debug' && screen === 'title'))
         return DEBUG_SCENE;
     // The title, and screens with no scene of their own (practice room list, end of a run): the city.
@@ -14641,6 +15418,17 @@ function safehouseState() {
         credits: profile.credits, contracts: profile.contractsDone,
         fixers: Object.values(FIXERS).filter((x) => fixerUnlocked(profile, x.id)).map((x) => (x.world === 'street' ? '#ffb13b' : '#29e0ff')),
     };
+}
+/** The clinic: the body slot picked in the menu, and which world each installed implant helps. */
+function clinicState() {
+    const slot = (safeView.split(':')[1] ?? 'head');
+    const implants = {};
+    for (const s of Object.keys(BODY_SLOTS)) {
+        const id = implantIn(profile, s);
+        if (id)
+            implants[s] = CYBERWARE[id].world;
+    }
+    return { slot: slot in BODY_SLOTS ? slot : 'head', implants };
 }
 /** The map scene: the sector graph, dimmed while a node panel is open over it. */
 function mapState() {
@@ -15368,7 +16156,7 @@ initStage({
 });
 // Debug hooks for checks in a browser (?stage=tools gives these without the test scene).
 if (STAGE_DEBUG)
-    window.__stage = { info: stageInfo, loseContext: simulateContextLoss, tileToScreen: tacticsTileToScreen, tactics: () => tc.state, net: () => combat, netToScreen: net3d.screenOf, nodeToScreen: map3d.nodeToScreen, safehousePlace: safehouse3d.place,
+    window.__stage = { info: stageInfo, loseContext: simulateContextLoss, tileToScreen: tacticsTileToScreen, tactics: () => tc.state, net: () => combat, netToScreen: net3d.screenOf, nodeToScreen: map3d.nodeToScreen, safehousePlace: safehouse3d.place, clinicSlot: clinic3d.slot,
         // Checks: edit the profile, start a job or dive, force the next node to a fight with given enemies, open a terminal.
         dev: {
             edit: (fn) => { fn(profile); saveProfile(); },
